@@ -61,6 +61,28 @@ export function mergeMatchCard(
   local: MatchCard | undefined,
   remote: MatchCard,
 ): MatchCard {
+  const merged = mergeMatchCardInner(local, remote);
+  // 006-stream-unassign-for-result: 本ツールで配信台を上書きした記録は
+  // ローカル専用のため、通常のマージ(remoteを展開する)で消えないよう
+  // 引き継ぐ。ただしマージ後の配信が無くなったら消す(後で同じ配信が再び
+  // 割り当てられたときに、外部での新しい割り当てとして再びロックするため)。
+  // 配信の有無・ID自体は、005 と同じく内側のマージの判定に従う(未送信の
+  // 結果がある間はローカルの値を保つ、005 Edge Cases)。
+  const mergedStreamId = merged.streamId ?? null;
+  return {
+    ...merged,
+    streamId: mergedStreamId,
+    streamOverride:
+      mergedStreamId === null || !merged.isStreamed
+        ? null
+        : (local?.streamOverride ?? null),
+  };
+}
+
+function mergeMatchCardInner(
+  local: MatchCard | undefined,
+  remote: MatchCard,
+): MatchCard {
   if (!local) return remote;
   // ユーザーフィードバック(2026-11-08): どの対戦の何位がどの枠に入るか
   // (ブラケットの構造)は、ローカルで入力・先行反映する情報ではなく
@@ -102,7 +124,7 @@ export function mergeMatchCard(
               discardedAt: new Date().toISOString(),
             },
           };
-    return mergeMatchCard(
+    return mergeMatchCardInner(
       { ...discarded, localOnly: false, correctionOf: null },
       remote,
     );

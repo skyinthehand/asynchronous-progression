@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { AddStationResult } from "../stations/addStation.js";
+import type { StreamOverrideResult } from "../streamOverride/overrideStream.js";
 
 /**
  * 007-add-station-from-picker: 対戦カードの編集画面(MatchCardEntry)から
@@ -14,6 +15,14 @@ export interface TableAdditionValue {
   suggestTableNumber: () => Promise<string>;
   /** start.ggにまだ登録されていない対戦台の番号。 */
   pendingNumbers: string[];
+  /**
+   * 006-stream-unassign-for-result: 配信台で進める予定だった対戦を対戦台での
+   * 進行に切り替える(確認モーダルから呼ぶ)。
+   */
+  overrideStream?: (
+    matchCardId: string,
+    tableNumber: string,
+  ) => Promise<StreamOverrideResult>;
 }
 
 export const TableAdditionContext = createContext<TableAdditionValue | null>(

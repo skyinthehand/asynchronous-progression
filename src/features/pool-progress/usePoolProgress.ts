@@ -38,6 +38,11 @@ import {
   applyAddedStation,
   suggestStationNumberForInput,
 } from "../stations/addStation.js";
+import {
+  type StreamOverrideResult,
+  overrideStream as overrideStreamOnStartgg,
+} from "../streamOverride/overrideStream.js";
+import { runSync } from "../sync/syncRunner.js";
 import { requestSyncStatusRefresh } from "../sync/syncStatusRefresh.js";
 import type { MatchResultSubmission } from "./ScoreEntryForm.js";
 
@@ -82,6 +87,15 @@ interface UsePoolProgressResult {
   addTable: (matchCardId: string, input: string) => Promise<AddStationResult>;
   /** 対戦台を追加するときの番号の初期値。 */
   suggestTableNumber: () => Promise<string>;
+  /**
+   * 006-stream-unassign-for-result: 配信台で進める予定だった対戦に、start.gg
+   * 上で対戦台を割り当てて対戦台での進行に切り替える(成功時のみ配信ロックが
+   * 外れる)。start.gg側で既に結果が確定していれば上書きせず同期する。
+   */
+  overrideStream: (
+    matchCardId: string,
+    tableNumber: string,
+  ) => Promise<StreamOverrideResult>;
   /**
    * FR-017/FR-018/FR-026: 対戦台単位(複数)に、現在提示できる次戦候補の
    * 一覧。対戦カード一覧・組合せ図の強調表示(MatchCardList.tsx)と同じ
@@ -617,6 +631,39 @@ export function usePoolProgress(): UsePoolProgressResult {
     });
   }, [pool, startggClientAndSlug]);
 
+  const overrideStream = useCallback(
+    async (
+      matchCardId: string,
+      tableNumber: string,
+    ): Promise<StreamOverrideResult> => {
+      const target = matchCards.find((card) => card.id === matchCardId);
+      if (!target || !poolId) {
+        return {
+          kind: "failed",
+          message: "対戦カードが見つかりません。",
+        };
+      }
+      const { client, tournamentSlug } = await startggClientAndSlug();
+      const result = await overrideStreamOnStartgg({
+        client,
+        poolId,
+        tournamentSlug,
+        card: target,
+        tableNumber,
+      });
+      if (result.kind === "overridden") {
+        setMatchCards((prev) =>
+          prev.map((card) => (card.id === matchCardId ? result.card : card)),
+        );
+      } else if (result.kind === "already-completed") {
+        // start.gg側(配信側)の結果を取り込む(spec FR-008)。
+        void runSync().then(() => reload(poolId));
+      }
+      return result;
+    },
+    [matchCards, poolId, startggClientAndSlug, reload],
+  );
+
   return {
     loading,
     poolId,
@@ -632,6 +679,7 @@ export function usePoolProgress(): UsePoolProgressResult {
     assignTable,
     addTable,
     suggestTableNumber,
+    overrideStream,
     nextMatchSuggestions,
     suggestionModalOpen,
     openSuggestionModal,

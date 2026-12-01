@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MatchCard } from "../../../../src/domain/entities/matchCard.js";
 import {
+  canOverrideStream,
   isStreamLocked,
   streamBadgeLabel,
 } from "../../../../src/domain/rules/streamLock.js";
@@ -31,6 +32,8 @@ function makeCard(overrides: Partial<MatchCard>): MatchCard {
     entrant2W: false,
     statusLocalOnly: false,
     isStreamed: false,
+    streamId: null,
+    streamOverride: null,
     ...overrides,
   };
 }
@@ -96,5 +99,86 @@ describe("streamBadgeLabel", () => {
     expect(
       streamBadgeLabel(makeCard({ isStreamed: true, status: "COMPLETED" })),
     ).toBe(null);
+  });
+});
+
+describe("006-stream-unassign-for-result: stream override", () => {
+  const override = (streamId: string) => ({
+    streamId,
+    overriddenAt: "2026-12-01T00:00:00.000Z",
+  });
+
+  it.each([
+    ["no stream", { isStreamed: false, streamId: null }, false],
+    ["stream A, no override", { isStreamed: true, streamId: "A" }, true],
+    [
+      "stream A, overridden A",
+      { isStreamed: true, streamId: "A", streamOverride: override("A") },
+      false,
+    ],
+    [
+      "stream B, overridden A",
+      { isStreamed: true, streamId: "B", streamOverride: override("A") },
+      true,
+    ],
+  ] as const)("isStreamLocked: %s", (_label, overrides, expected) => {
+    expect(isStreamLocked(makeCard(overrides))).toBe(expected);
+  });
+
+  it("does not show the stream badge for an overridden match", () => {
+    expect(
+      streamBadgeLabel(
+        makeCard({
+          isStreamed: true,
+          streamId: "A",
+          streamOverride: override("A"),
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  const flags = { readOnly: false, isPreviewMode: false };
+
+  it("allows overriding stream-locked NOT_STARTED / CALLED matches", () => {
+    for (const status of ["NOT_STARTED", "CALLED"] as const) {
+      expect(
+        canOverrideStream(
+          makeCard({ isStreamed: true, streamId: "A", status }),
+          flags,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("does not allow overriding in-progress / completed / non-streamed / overridden matches", () => {
+    for (const status of ["IN_PROGRESS", "COMPLETED"] as const) {
+      expect(
+        canOverrideStream(
+          makeCard({ isStreamed: true, streamId: "A", status }),
+          flags,
+        ),
+      ).toBe(false);
+    }
+    expect(canOverrideStream(makeCard({}), flags)).toBe(false);
+    expect(
+      canOverrideStream(
+        makeCard({
+          isStreamed: true,
+          streamId: "A",
+          streamOverride: override("A"),
+        }),
+        flags,
+      ),
+    ).toBe(false);
+  });
+
+  it("does not allow overriding in read-only or preview mode", () => {
+    const card = makeCard({ isStreamed: true, streamId: "A" });
+    expect(
+      canOverrideStream(card, { readOnly: true, isPreviewMode: false }),
+    ).toBe(false);
+    expect(
+      canOverrideStream(card, { readOnly: false, isPreviewMode: true }),
+    ).toBe(false);
   });
 });

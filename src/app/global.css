@@ -1334,6 +1334,32 @@ label {
   margin-bottom: 0;
 }
 
+/* 006-stream-unassign-for-result FR-002: 配信台を対戦台で上書きする確認
+   モーダル。通常のモーダルとひと目で区別できるよう、警告色の太枠と帯にする
+   (007 の .sync-status-snackbar--warning と揃える)。 */
+.app-modal.stream-override-modal {
+  border: 4px solid var(--warn);
+}
+
+.stream-override-modal .app-modal-header {
+  background: var(--warn);
+  color: var(--paper);
+}
+
+.stream-override-modal .app-modal-header .app-modal-close {
+  color: var(--paper);
+  border-color: var(--paper);
+}
+
+.stream-override-reminder {
+  background: var(--warn);
+  color: var(--paper);
+  border: 3px solid var(--accent);
+  padding: 10px 12px;
+  font-weight: 700;
+  font-size: 15px;
+}
+
 .app-modal-footer {
   display: flex;
   flex-wrap: wrap;

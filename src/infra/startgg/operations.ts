@@ -644,6 +644,10 @@ export async function fetchPoolDetail(
       // 005-stream-match-lock FR-001: 配信(ストリーム)が割り当てられて
       // いるかどうか。読み取り専用で、常にstart.gg側の最新値で上書きする。
       isStreamed: Boolean(set.stream),
+      // 006-stream-unassign-for-result: 上書き後に別の配信が割り当てられた
+      // ことを区別するため、配信のIDも持つ。上書きの記録はローカル専用。
+      streamId: set.stream ? String(set.stream.id) : null,
+      streamOverride: null,
       correctionOf: null,
       discardedLocalResult: null,
     };

@@ -32,5 +32,5 @@
 ## Notes
 
 - 解決済み(2026-12-01): 対象は「配信予定」の対戦のみ。「配信中」は対象外(FR-010)。強い警告表示とリマインド文言をFR-002に反映。
-- start.gg上で配信台を外す手段が利用できるかは、Assumptionsに前提として記載し、計画フェーズで確認する。
+- 2026-12-01: start.ggに配信台を外す API が無いため、「対戦台の割り当てで上書きする」方針に改訂(FR-003〜FR-005b)。改訂後も全項目を満たすことを再確認した。
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`

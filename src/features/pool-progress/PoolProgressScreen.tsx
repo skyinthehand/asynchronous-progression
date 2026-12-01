@@ -63,6 +63,7 @@ export function PoolProgressScreen() {
     assignTable,
     addTable,
     suggestTableNumber,
+    overrideStream,
     nextMatchSuggestions,
     suggestionModalOpen,
     openSuggestionModal,
@@ -364,6 +365,7 @@ export function PoolProgressScreen() {
             addTable,
             suggestTableNumber,
             pendingNumbers: pool?.pendingStationNumbers ?? [],
+            overrideStream,
           }}
         >
           <MatchCardList

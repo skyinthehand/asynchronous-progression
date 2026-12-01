@@ -362,6 +362,9 @@ describe("Q2: fetchPoolDetail", () => {
 
     const detail = await fetchPoolDetail(client, "1000");
     expect(detail.matchCards[0].isStreamed).toBe(true);
+    // 006-stream-unassign-for-result: 配信のIDも持ち、上書きの記録は付かない。
+    expect(detail.matchCards[0].streamId).toBe("999");
+    expect(detail.matchCards[0].streamOverride).toBeNull();
   });
 
   it("maps each slot's prereqPlacement (1=winner, 2=loser) to entrant1/2SourcePlacement (grand final reset, 2026-11-08)", async () => {
@@ -592,6 +595,7 @@ describe("Q2: fetchPoolDetail", () => {
 
     const detail = await fetchPoolDetail(client, "1000");
     expect(detail.matchCards[0].isStreamed).toBe(false);
+    expect(detail.matchCards[0].streamId).toBeNull();
   });
 
   it("treats a missing stream field (older fixture shape) as isStreamed: false", async () => {
@@ -619,6 +623,7 @@ describe("Q2: fetchPoolDetail", () => {
 
     const detail = await fetchPoolDetail(client, "1000");
     expect(detail.matchCards[0].isStreamed).toBe(false);
+    expect(detail.matchCards[0].streamId).toBeNull();
   });
 
   it("maps slot prereqType/prereqId into entrantSourceMatchId for bracket connector lines (FR-023)", async () => {

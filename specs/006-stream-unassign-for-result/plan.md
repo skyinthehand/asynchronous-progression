@@ -1,113 +1,110 @@
-# Implementation Plan: [FEATURE]
+# Implementation Plan: 配信台を強制的に外して結果入力する
 
-**Branch**: `[###-feature-name]` | **Date**: [DATE] | **Spec**: [link]
+**Branch**: `006-stream-unassign-for-result` | **Date**: 2026-12-01 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Feature specification from `/specs/[###-feature-name]/spec.md`
-
-**Note**: This template is filled in by the `/speckit-plan` command; its definition describes the execution workflow.
+**Input**: Feature specification from `/specs/006-stream-unassign-for-result/spec.md`
 
 ## Summary
 
-[Extract from feature spec: primary requirement + technical approach from research]
+配信予定(未着手・呼び出し中)で配信ロックされた対戦カードをタップしたとき、強い警告の
+確認モーダルを出し、プールの対戦台を選んで「外して続ける」と、その場で
+start.gg の`assignStation`でその対戦台を割り当てて配信台を上書きする。成功したら
+対戦カードに「上書きの記録」(上書きしたときの配信のID)を残し、配信ロックの判定を
+「配信があり、かつ上書きの記録の配信と一致しないとき」に変えることで、以後は対戦台を
+優先した通常の対戦として扱う。上書き後に別の配信が付けば再びロックされる。
+
+配信台と対戦台はセットにそれぞれ別個に設定されるもので、上書きは配信台で進める予定
+だった対戦を対戦台での進行に切り替えるもの(spec Clarifications)。start.ggに配信台を
+外す API が無いことへの対応であり(research #1)、`assignStation`で start.gg 上の配信が
+実際に外れるかに関わらず同じ仕組みで動く(research #2)。
 
 ## Technical Context
 
-<!--
-  ACTION REQUIRED: Replace the content in this section with the technical details
-  for the project. The structure here is presented in advisory capacity to guide
-  the iteration process.
--->
+**Language/Version**: TypeScript 5.6(strict mode)。変更なし。
 
-**Language/Version**: [e.g., Python 3.11, Swift 5.9, Rust 1.75 or NEEDS CLARIFICATION]
+**Primary Dependencies**: 変更なし(React 18 + Vite 5、`idb`、`zod`、`graphql-request`、
+`vitest` + Testing Library)。
 
-**Primary Dependencies**: [e.g., FastAPI, UIKit, LLVM or NEEDS CLARIFICATION]
+**Storage**: IndexedDB。`MatchCard`に`streamId`(既定 null)と`streamOverride`(既定
+null)を足す。既定値つきのため`DB_VERSION`は据え置く。
 
-**Storage**: [if applicable, e.g., PostgreSQL, CoreData, files or N/A]
+**Testing**: Vitest(単体・契約・結合)。既存の規約どおり。
 
-**Testing**: [e.g., pytest, XCTest, cargo test or NEEDS CLARIFICATION]
+**Target Platform / Project Type**: 変更なし(タブレット/PC ブラウザの SPA、Single project)。
 
-**Target Platform**: [e.g., Linux server, iOS 15+, WASM or NEEDS CLARIFICATION]
+**Performance Goals**: 上書き1回につき start.gg への問い合わせは3回(対戦台一覧・
+プールの最新状態・割り当て)。たまにしか行わない操作のため追加の契約は無い。
 
-**Project Type**: [e.g., library/cli/web-service/mobile-app/compiler/desktop-app or NEEDS CLARIFICATION]
+**Constraints**:
+- 上書きはオンライン必須(start.gg で成功を確かめてからロックを解除する、spec FR-004/005)。
+- 005 の配信ロックの他の要件(バッジ・次戦候補からの除外・同期失敗時の状態維持)は、
+  上書きしていない対戦では変えない。
+- `assignStation`で start.gg 上の配信が外れるかは未検証(quickstart シナリオ0)。
 
-**Performance Goals**: [domain-specific, e.g., 1000 req/s, 10k lines/sec, 60 fps or NEEDS CLARIFICATION]
-
-**Constraints**: [domain-specific, e.g., <200ms p95, <100MB memory, offline-capable or NEEDS CLARIFICATION]
-
-**Scale/Scope**: [domain-specific, e.g., 10k users, 1M LOC, 50 screens or NEEDS CLARIFICATION]
+**Scale/Scope**: 変更なし。
 
 ## Constitution Check
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-[Gates determined based on constitution file]
+| 原則 | 判定 | 根拠 |
+|---|---|---|
+| I. 型安全性の徹底 | PASS | 追加する型・関数はすべて strict な TypeScript。上書きの結果は判別可能なユニオン型。 |
+| II. 境界データの型検証 | PASS | 追加で使う`streamId`(既に取得している`Set.stream.id`)は zod スキーマで検証する。保存する`streamId`/`streamOverride`も`MatchCardSchema`に既定値つきで追加する。 |
+| III. Lint・Formatter | PASS | 既存の Biome 設定。 |
+| IV. コンテナ環境 | PASS | 新しいツールなし。 |
+| V. pre-commit・CI | PASS | 既存の仕組み。 |
+| VI. SemVer | PASS | 後方互換な機能追加(MINOR 相当)。 |
+| VII. コミットの明示的許可 | PASS | 指示なしにコミットしない。 |
+
+**Post-design re-check**: 変化なし、すべて PASS。
 
 ## Project Structure
 
 ### Documentation (this feature)
 
 ```text
-specs/[###-feature]/
-├── plan.md              # This file (/speckit-plan command output)
-├── research.md          # Phase 0 output (/speckit-plan command)
-├── data-model.md        # Phase 1 output (/speckit-plan command)
-├── quickstart.md        # Phase 1 output (/speckit-plan command)
-├── contracts/           # Phase 1 output (/speckit-plan command)
-└── tasks.md             # Phase 2 output (/speckit-tasks command - NOT created by /speckit-plan)
+specs/006-stream-unassign-for-result/
+├── plan.md
+├── research.md            # #1(API 調査と方針)、#2〜#6(計画の決定)
+├── data-model.md
+├── quickstart.md
+├── contracts/
+│   └── stream-override.md
+├── checklists/requirements.md
+└── tasks.md               # /speckit-tasks で作成
 ```
 
 ### Source Code (repository root)
-<!--
-  ACTION REQUIRED: Replace the placeholder tree below with the concrete layout
-  for this feature. Delete unused options and expand the chosen structure with
-  real paths (e.g., apps/admin, packages/something). The delivered plan must
-  not include Option labels.
--->
 
 ```text
-# [REMOVE IF UNUSED] Option 1: Single project (DEFAULT)
 src/
-├── models/
-├── services/
-├── cli/
-└── lib/
+├── domain/
+│   ├── schemas/matchCard.ts            # 変更: streamId・streamOverride を追加
+│   └── rules/streamLock.ts             # 変更: 上書きを考慮した isStreamLocked・canOverrideStream
+├── infra/startgg/operations.ts         # 変更: streamId を MatchCard に含める
+├── features/
+│   ├── streamOverride/
+│   │   └── overrideStream.ts           # 新規: 一覧確認→最新状態確認→assignStation→保存
+│   ├── sync/syncRunner.ts              # 変更: mergeMatchCard で streamId・streamOverride を扱う
+│   ├── pool-progress/
+│   │   ├── StreamOverrideModal.tsx     # 新規: 強い警告の確認モーダル
+│   │   ├── MatchCardEntry.tsx          # 変更: 配信予定のロック時にモーダルを開く
+│   │   └── usePoolProgress.ts          # 変更: overrideStream を追加
+└── app/global.css                      # 変更: 確認モーダルの警告の見た目
 
 tests/
-├── contract/
-├── integration/
-└── unit/
-
-# [REMOVE IF UNUSED] Option 2: Web application (when "frontend" + "backend" detected)
-backend/
-├── src/
-│   ├── models/
-│   ├── services/
-│   └── api/
-└── tests/
-
-frontend/
-├── src/
-│   ├── components/
-│   ├── pages/
-│   └── services/
-└── tests/
-
-# [REMOVE IF UNUSED] Option 3: Mobile + API (when "iOS/Android" detected)
-api/
-└── [same as backend above]
-
-ios/ or android/
-└── [platform-specific structure: feature modules, UI flows, platform tests]
+├── unit/domain/rules/streamLock.test.ts                 # 追加
+├── unit/features/streamOverride/overrideStream.test.ts  # 新規
+├── contract/startgg-operations.test.ts                  # 追加
+└── integration/features/
+    ├── stream-override.test.tsx                         # 新規
+    └── stream-lock.test.tsx                             # 既存(変わらず通ること)
 ```
 
-**Structure Decision**: [Document the selected structure and reference the real
-directories captured above]
+**Structure Decision**: 既存の層の分け方に沿う。上書きの処理は start.gg への問い合わせと
+保存をまとめるため、007 の`features/stations/`と同じ形で`features/streamOverride/`に置く。
 
 ## Complexity Tracking
 
-> **Fill ONLY if Constitution Check has violations that must be justified**
-
-| Violation | Why Needed | Simpler Alternative Rejected Because |
-|-----------|------------|-------------------------------------|
-| [e.g., 4th project] | [current need] | [why 3 projects insufficient] |
-| [e.g., Repository pattern] | [specific problem] | [why direct DB access insufficient] |
+該当なし。
