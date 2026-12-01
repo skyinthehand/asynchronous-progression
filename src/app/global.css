@@ -545,6 +545,24 @@ label {
   font-size: 14px;
 }
 
+/* 007-add-station-from-picker FR-007a: start.ggに未登録の対戦台がある間の
+   強い注意書き(警告色の背景+太字、通常の暗い背景と区別できるように)。 */
+.sync-status-snackbar--warning {
+  background: var(--warn);
+  color: var(--paper);
+  border: 3px solid var(--accent);
+  font-weight: 700;
+}
+
+.sync-status-snackbar > span {
+  display: block;
+}
+
+.sync-status-snackbar > span + span {
+  margin-top: 0.4rem;
+  font-weight: 500;
+}
+
 .sync-status-reason {
   margin-top: 0.3rem;
 }
@@ -1196,6 +1214,71 @@ label {
   color: #8c8c8c;
   cursor: not-allowed;
   background: var(--paper);
+}
+
+/* 007-add-station-from-picker: start.ggに未登録の対戦台・「＋ 追加」。 */
+.tchip.pending {
+  border-color: var(--warn);
+  border-style: dashed;
+  color: var(--warn);
+}
+
+.tchip.pending.on {
+  background: var(--warn);
+  color: var(--paper);
+}
+
+.tchip.add {
+  border-style: dashed;
+}
+
+.table-add-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.table-add-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.table-add-form input {
+  width: 6em;
+  min-height: 40px;
+  font-size: 16px;
+}
+
+.table-add-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.table-add-notice {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.table-add-form .table-add-notice {
+  flex-basis: 100%;
+}
+
+.table-number-pending {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.table-add-notice.warning {
+  background: var(--warn);
+  color: var(--paper);
+  padding: 8px 10px;
+  font-weight: 700;
 }
 
 .tchip:focus-visible {

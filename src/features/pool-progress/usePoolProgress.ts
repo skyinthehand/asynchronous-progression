@@ -19,6 +19,7 @@ import { computeIsPreviewMode } from "../../domain/rules/previewMode.js";
 import { generateRoundRobinMatchCards } from "../../domain/rules/roundRobinGenerator.js";
 import { isStreamLocked } from "../../domain/rules/streamLock.js";
 import { isTableOccupied } from "../../domain/rules/tableAssignment.js";
+import { createStartggClient } from "../../infra/startgg/client.js";
 import { addStaffAssignment } from "../../infra/storage/adminRepository.js";
 import { getStartggConfig } from "../../infra/storage/adminRepository.js";
 import {
@@ -31,6 +32,13 @@ import {
   saveMatchCards,
 } from "../../infra/storage/matchCardRepository.js";
 import { getPool, savePool } from "../../infra/storage/poolRepository.js";
+import {
+  type AddStationResult,
+  addStation,
+  applyAddedStation,
+  suggestStationNumberForInput,
+} from "../stations/addStation.js";
+import { requestSyncStatusRefresh } from "../sync/syncStatusRefresh.js";
 import type { MatchResultSubmission } from "./ScoreEntryForm.js";
 
 /**
@@ -66,6 +74,14 @@ interface UsePoolProgressResult {
     matchCardId: string,
     tableNumber: string | null,
   ) => Promise<boolean>;
+  /**
+   * 007-add-station-from-picker: 番号を入れて対戦台をプールに追加し、その
+   * 対戦カードに割り当てる。start.ggに無ければ登録し、つながらなければ
+   * 未登録として追加する(同期で登録する)。
+   */
+  addTable: (matchCardId: string, input: string) => Promise<AddStationResult>;
+  /** 対戦台を追加するときの番号の初期値。 */
+  suggestTableNumber: () => Promise<string>;
   /**
    * FR-017/FR-018/FR-026: 対戦台単位(複数)に、現在提示できる次戦候補の
    * 一覧。対戦カード一覧・組合せ図の強調表示(MatchCardList.tsx)と同じ
@@ -555,6 +571,52 @@ export function usePoolProgress(): UsePoolProgressResult {
     setPool(updatedPool);
   }, [pool]);
 
+  const startggClientAndSlug = useCallback(async () => {
+    const config = await getStartggConfig();
+    const tournamentSlug =
+      pool?.tournamentSlug ?? config?.tournamentSlug ?? null;
+    const client = config?.syncToken
+      ? createStartggClient(config.syncToken)
+      : null;
+    return { client, tournamentSlug };
+  }, [pool]);
+
+  const addTable = useCallback(
+    async (matchCardId: string, input: string): Promise<AddStationResult> => {
+      if (!pool) {
+        return { kind: "invalid", message: "プールが読み込まれていません。" };
+      }
+      const { client, tournamentSlug } = await startggClientAndSlug();
+      const result = await addStation({
+        client,
+        tournamentSlug,
+        input,
+        poolTableNumbers: pool.tableNumbers,
+      });
+      if (result.kind !== "added") return result;
+      // 追加中に同期等でプールが更新されている可能性があるため、保存直前に
+      // 読み直したものに反映する。
+      const latestPool = (await getPool(pool.id)) ?? pool;
+      const updatedPool = await savePool(applyAddedStation(latestPool, result));
+      setPool(updatedPool);
+      if (result.registration === "pending") requestSyncStatusRefresh();
+      // 新しい対戦台なので通常は占有中にならない。失敗してもプールへの
+      // 追加は戻さない(start.ggに登録済み、または同期で登録される予定)。
+      await assignTable(matchCardId, result.tableNumber);
+      return result;
+    },
+    [pool, startggClientAndSlug, assignTable],
+  );
+
+  const suggestTableNumber = useCallback(async () => {
+    const { client, tournamentSlug } = await startggClientAndSlug();
+    return suggestStationNumberForInput({
+      client,
+      tournamentSlug,
+      poolTableNumbers: pool?.tableNumbers ?? [],
+    });
+  }, [pool, startggClientAndSlug]);
+
   return {
     loading,
     poolId,
@@ -568,6 +630,8 @@ export function usePoolProgress(): UsePoolProgressResult {
     recordResult,
     completeOnboarding,
     assignTable,
+    addTable,
+    suggestTableNumber,
     nextMatchSuggestions,
     suggestionModalOpen,
     openSuggestionModal,

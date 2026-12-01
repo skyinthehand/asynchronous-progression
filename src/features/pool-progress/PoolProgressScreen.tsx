@@ -10,6 +10,7 @@ import { NextMatchModal } from "./NextMatchModal.js";
 import { PlayersTab } from "./PlayersTab.js";
 import { PoolOnboardingWizard } from "./PoolOnboardingWizard.js";
 import { StaffAssignmentPanel } from "./StaffAssignmentPanel.js";
+import { TableAdditionContext } from "./TableAdditionContext.js";
 import { usePoolProgress } from "./usePoolProgress.js";
 
 type TabKey = "bracket" | "players" | "guide";
@@ -60,6 +61,8 @@ export function PoolProgressScreen() {
     recordResult,
     completeOnboarding,
     assignTable,
+    addTable,
+    suggestTableNumber,
     nextMatchSuggestions,
     suggestionModalOpen,
     openSuggestionModal,
@@ -354,17 +357,27 @@ export function PoolProgressScreen() {
       </div>
 
       {tab === "bracket" && (
-        <MatchCardList
-          pool={pool}
-          matchCards={matchCards}
-          entrants={entrants}
-          onRecordResult={recordResult}
-          onAssignTable={assignTable}
-          onSetInProgress={setInProgress}
-          onSetNotStarted={setNotStarted}
-          onSetCalled={setCalled}
-          readOnly={isPreviewMode}
-        />
+        // 007-add-station-from-picker: 対戦カードの編集画面から対戦台を
+        // 追加できるようにする(次戦候補モーダルには提供しない)。
+        <TableAdditionContext.Provider
+          value={{
+            addTable,
+            suggestTableNumber,
+            pendingNumbers: pool?.pendingStationNumbers ?? [],
+          }}
+        >
+          <MatchCardList
+            pool={pool}
+            matchCards={matchCards}
+            entrants={entrants}
+            onRecordResult={recordResult}
+            onAssignTable={assignTable}
+            onSetInProgress={setInProgress}
+            onSetNotStarted={setNotStarted}
+            onSetCalled={setCalled}
+            readOnly={isPreviewMode}
+          />
+        </TableAdditionContext.Provider>
       )}
       {tab === "players" && (
         <PlayersTab

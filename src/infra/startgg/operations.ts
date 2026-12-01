@@ -773,6 +773,12 @@ const StationNodeSchema = z.object({
 const TournamentStationsResponseSchema = z.object({
   tournament: z
     .object({
+      /**
+       * 007-add-station-from-picker: 対戦台の新規登録(upsertStation)に
+       * 大会のIDが必要なため、一覧と一緒に取る(research #2)。既存の
+       * fixtureとの互換のためoptionalにする(fetchStationsでは使わない)。
+       */
+      id: z.union([z.string(), z.number()]).transform(String).optional(),
       stations: z.object({ nodes: z.array(StationNodeSchema) }).nullable(),
     })
     .nullable(),
@@ -781,6 +787,7 @@ const TournamentStationsResponseSchema = z.object({
 const TOURNAMENT_STATIONS_QUERY = /* GraphQL */ `
   query TournamentStations($slug: String!, $perPage: Int!) {
     tournament(slug: $slug) {
+      id
       stations(perPage: $perPage) {
         nodes {
           id
@@ -799,6 +806,37 @@ export interface StationOption {
 }
 
 /**
+ * 007-add-station-from-picker: 対戦台の追加・未登録の対戦台の同期で使う、
+ * 大会のIDつきの対戦台一覧。
+ */
+export interface StationList {
+  tournamentId: string;
+  stations: StationOption[];
+  /**
+   * 取得件数が1ページの上限に達したか。達していると、2ページ目以降に
+   * ある番号を「無い」と誤って判断し重複登録しうるため、追加・登録の
+   * 判定には使わない(research #6)。
+   */
+  truncated: boolean;
+}
+
+async function requestStations(client: GraphQLClient, tournamentSlug: string) {
+  const raw = await client.request(TOURNAMENT_STATIONS_QUERY, {
+    slug: tournamentSlug,
+    perPage: STATIONS_PER_PAGE,
+  });
+  const parsed = TournamentStationsResponseSchema.parse(raw);
+  const nodes = parsed.tournament?.stations?.nodes ?? [];
+  const stations = nodes
+    .filter(
+      (node): node is typeof node & { number: string | number } =>
+        node.number !== null,
+    )
+    .map((node) => ({ stationId: node.id, number: String(node.number) }));
+  return { parsed, nodes, stations };
+}
+
+/**
  * ユーザーフィードバック(2026-08-13): 対戦を「進行中にする」際、
  * ローカルの対戦台番号(単純な数値ラベル)をstart.ggの`assignStation`
  * mutationへ渡すには、ラベルではなくstart.gg側のStation.id(内部ID)が
@@ -809,18 +847,83 @@ export async function fetchStations(
   client: GraphQLClient,
   tournamentSlug: string,
 ): Promise<StationOption[]> {
-  const raw = await client.request(TOURNAMENT_STATIONS_QUERY, {
-    slug: tournamentSlug,
-    perPage: STATIONS_PER_PAGE,
+  const { stations } = await requestStations(client, tournamentSlug);
+  return stations;
+}
+
+/**
+ * 007-add-station-from-picker: 大会のIDつきで対戦台一覧を取る
+ * (contracts/startgg-upsert-station.md「Q」)。大会が見つからない・IDが
+ * 取れない場合はエラーにする。
+ */
+export async function fetchStationList(
+  client: GraphQLClient,
+  tournamentSlug: string,
+): Promise<StationList> {
+  const { parsed, nodes, stations } = await requestStations(
+    client,
+    tournamentSlug,
+  );
+  const tournamentId = parsed.tournament?.id;
+  if (!parsed.tournament || !tournamentId) {
+    throw new Error(
+      `start.ggで大会(${tournamentSlug})の情報を取得できませんでした。`,
+    );
+  }
+  return {
+    tournamentId,
+    stations,
+    truncated: nodes.length >= STATIONS_PER_PAGE,
+  };
+}
+
+// --- M5: create a station ---
+
+const UpsertStationResponseSchema = z.object({
+  upsertStation: z
+    .object({
+      id: z.union([z.string(), z.number()]).transform(String),
+      number: z.union([z.string(), z.number()]).nullable().optional(),
+    })
+    .nullable(),
+});
+
+const UPSERT_STATION_MUTATION = /* GraphQL */ `
+  mutation UpsertStation($tournamentId: ID!, $number: Int!) {
+    upsertStation(tournamentId: $tournamentId, fields: { number: $number }) {
+      id
+      number
+    }
+  }
+`;
+
+/**
+ * 007-add-station-from-picker M5: start.ggの大会に対戦台を新しく登録する。
+ * `stationId`を渡さずに`upsertStation`を呼ぶことで新規作成とする
+ * (research #1)。番号以外の項目(クラスター等)はstart.ggの既定値のまま
+ * とし、配信も付けない(spec FR-011)。
+ */
+export async function createStation(
+  client: GraphQLClient,
+  tournamentId: string,
+  number: number,
+): Promise<StationOption> {
+  const raw = await client.request(UPSERT_STATION_MUTATION, {
+    tournamentId,
+    number,
   });
-  const parsed = TournamentStationsResponseSchema.parse(raw);
-  const nodes = parsed.tournament?.stations?.nodes ?? [];
-  return nodes
-    .filter(
-      (node): node is typeof node & { number: string | number } =>
-        node.number !== null,
-    )
-    .map((node) => ({ stationId: node.id, number: String(node.number) }));
+  const parsed = UpsertStationResponseSchema.parse(raw);
+  if (!parsed.upsertStation) {
+    throw new Error(`start.ggに対戦台 ${number} を登録できませんでした。`);
+  }
+  const returnedNumber = parsed.upsertStation.number;
+  return {
+    stationId: parsed.upsertStation.id,
+    number:
+      returnedNumber === null || returnedNumber === undefined
+        ? String(number)
+        : String(returnedNumber),
+  };
 }
 
 // --- M1: report/edit a match result ---

@@ -4,9 +4,11 @@ import type { MatchCard } from "../../src/domain/entities/matchCard.js";
 import {
   assignStationToSet,
   buildReportBracketSetInput,
+  createStation,
   fetchEventRules,
   fetchNextMatch,
   fetchPoolDetail,
+  fetchStationList,
   fetchStations,
   listMyTournaments,
   listPhasePools,
@@ -1101,6 +1103,90 @@ describe("Q5: fetchStations", () => {
     });
 
     expect(await fetchStations(client, "impact-major-4")).toEqual([]);
+  });
+});
+
+describe("Q5': fetchStationList (007-add-station-from-picker)", () => {
+  it("returns the tournament id together with the stations", async () => {
+    const requestMock = vi.fn().mockResolvedValue({
+      tournament: {
+        id: 77,
+        stations: {
+          nodes: [
+            { id: 900, number: 1 },
+            { id: 901, number: null },
+          ],
+        },
+      },
+    });
+    const client = { request: requestMock } as unknown as GraphQLClient;
+
+    expect(await fetchStationList(client, "impact-major-4")).toEqual({
+      tournamentId: "77",
+      stations: [{ stationId: "900", number: "1" }],
+      truncated: false,
+    });
+    expect(requestMock.mock.calls[0]?.[0]).toContain("id");
+  });
+
+  it("sets truncated when the page is full", async () => {
+    const nodes = Array.from({ length: 100 }, (_, index) => ({
+      id: 1000 + index,
+      number: index + 1,
+    }));
+    const client = fakeClient({
+      tournament: { id: "77", stations: { nodes } },
+    });
+
+    expect((await fetchStationList(client, "t")).truncated).toBe(true);
+  });
+
+  it("throws when the tournament is missing", async () => {
+    await expect(
+      fetchStationList(fakeClient({ tournament: null }), "t"),
+    ).rejects.toThrow();
+  });
+
+  it("throws when the tournament id is missing", async () => {
+    await expect(
+      fetchStationList(
+        fakeClient({ tournament: { stations: { nodes: [] } } }),
+        "t",
+      ),
+    ).rejects.toThrow();
+  });
+});
+
+describe("M5: createStation (007-add-station-from-picker)", () => {
+  it("sends tournamentId and the integer number, and maps the response", async () => {
+    const requestMock = vi
+      .fn()
+      .mockResolvedValue({ upsertStation: { id: 950, number: 12 } });
+    const client = { request: requestMock } as unknown as GraphQLClient;
+
+    expect(await createStation(client, "77", 12)).toEqual({
+      stationId: "950",
+      number: "12",
+    });
+    expect(requestMock).toHaveBeenCalledWith(
+      expect.stringContaining("upsertStation"),
+      { tournamentId: "77", number: 12 },
+    );
+  });
+
+  it("falls back to the input number when the response has none", async () => {
+    const client = fakeClient({ upsertStation: { id: "950", number: null } });
+
+    expect(await createStation(client, "77", 12)).toEqual({
+      stationId: "950",
+      number: "12",
+    });
+  });
+
+  it("throws when upsertStation is null", async () => {
+    await expect(
+      createStation(fakeClient({ upsertStation: null }), "77", 12),
+    ).rejects.toThrow();
   });
 });
 

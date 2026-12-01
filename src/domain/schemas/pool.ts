@@ -36,6 +36,14 @@ export const PoolSchema = z.object({
    * 紐付かない従来型の次戦サジェストにフォールバックする。
    */
   tableNumbers: z.array(z.string().min(1)).default([]),
+  /**
+   * 007-add-station-from-picker FR-007: プールの対戦台(`tableNumbers`)の
+   * うち、まだstart.ggに登録できていない番号。電波が無い等でその場で
+   * 登録できなかった対戦台をここに記録し、定期同期で登録する
+   * (syncRunner.ts)。1件以上ある間は強い注意書きを出し続ける
+   * (SyncStatusSnackbar.tsx)。常に`tableNumbers`の部分集合。
+   */
+  pendingStationNumbers: z.array(z.string().min(1)).default([]),
 });
 
 export type Pool = z.infer<typeof PoolSchema>;

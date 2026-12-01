@@ -10,6 +10,7 @@ import {
 } from "../../domain/rules/streamLock.js";
 import type { MatchResultSubmission } from "./ScoreEntryForm.js";
 import { ScoreEntryForm } from "./ScoreEntryForm.js";
+import { useTableAddition } from "./TableAdditionContext.js";
 import { TableChips } from "./TableChips.js";
 
 interface MatchCardEntryProps {
@@ -197,6 +198,8 @@ export function MatchCardEntry({
   readOnly,
 }: MatchCardEntryProps) {
   const [editModalOpen, setEditModalOpen] = useState(false);
+  // 007-add-station-from-picker: 対戦台の追加(提供されている画面のみ)。
+  const tableAddition = useTableAddition();
   // artifact更新(2026-10-17): 修正不可の注意書きを鍵マークのツールチップ
   // (クリックで開閉)に出し分けるための開閉状態。
   const [lockTipOpen, setLockTipOpen] = useState(false);
@@ -231,7 +234,10 @@ export function MatchCardEntry({
   // 実際に表示されるかどうか(下の即時保存の注記をどちらの文言にするか・
   // そもそも表示するかの判定に使う)。
   const showStateSection = !hasPendingSlot && card.status !== "COMPLETED";
-  const showTableChips = tableNumbers.length > 0;
+  // 007-add-station-from-picker FR-008: 対戦台の追加が使えるときは、
+  // プールの対戦台が0台でも選択欄(「未設定」と「＋ 追加」)を出し、プール
+  // 開始時の対戦台の登録も編集画面から行えるようにする。
+  const showTableChips = tableNumbers.length > 0 || tableAddition !== null;
 
   function openEditModal() {
     if (canEdit) setEditModalOpen(true);
@@ -429,6 +435,13 @@ export function MatchCardEntry({
                       onSelect={(tableNumber) =>
                         onAssignTable(card.id, tableNumber)
                       }
+                      onAddTable={
+                        tableAddition
+                          ? (input) => tableAddition.addTable(card.id, input)
+                          : undefined
+                      }
+                      onSuggestNumber={tableAddition?.suggestTableNumber}
+                      pendingNumbers={tableAddition?.pendingNumbers}
                     />
                   )}
                   {/* ユーザーフィードバック(2026-10-19): 状態・対戦台は

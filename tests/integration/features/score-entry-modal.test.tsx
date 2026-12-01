@@ -635,7 +635,10 @@ describe("Assigning a table before both entrants are decided (2026-10-19)", () =
     expect(card2?.status).toBe("NOT_STARTED");
   });
 
-  it("shows only the waiting message when the pool has no table numbers configured", async () => {
+  // 007-add-station-from-picker FR-008: プールの対戦台が0台でも、対戦台の
+  // 選択欄(「未設定」と「＋ 追加」)は出す(プール開始時の対戦台の登録も
+  // 編集画面から行えるようにするため)。以前は選択欄自体を出さなかった。
+  it("shows the waiting message and a table selector with only 未設定 / ＋ 追加 when the pool has no table numbers configured", async () => {
     await seedPendingSlotPool([]);
     const user = userEvent.setup();
     render(<App />);
@@ -654,6 +657,11 @@ describe("Assigning a table before both entrants are decided (2026-10-19)", () =
         "対戦者がまだ確定していません。前の対戦の結果入力を待っています。",
       ),
     ).toBeInTheDocument();
-    expect(within(modal).queryByRole("group")).not.toBeInTheDocument();
+    const tableGroup = within(modal).getByRole("group", { name: "対戦台" });
+    expect(
+      within(tableGroup)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["未設定", "＋ 追加"]);
   });
 });
