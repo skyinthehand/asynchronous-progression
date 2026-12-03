@@ -354,6 +354,13 @@ export function usePoolProgress(): UsePoolProgressResult {
         winnerId: result.winnerId,
         score: result.score,
         status: "COMPLETED",
+        // 009-call-order-fairness: 結果を新しく確定した時刻(次の対戦の
+        // 候補の先着順に使う)。修正では試合が終わった時刻は変わらないため
+        // 元の値を保つ。
+        completedAt:
+          target.status === "COMPLETED"
+            ? (target.completedAt ?? null)
+            : new Date().toISOString(),
         localOnly: true,
         // 結果確定によりステータスはCOMPLETEDへ確定するため、進行中送信
         // (statusLocalOnly)は不要になる。M1(reportMatchResult)の送信で

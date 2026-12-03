@@ -69,8 +69,16 @@ export function mergeMatchCard(
   // 配信の有無・ID自体は、005 と同じく内側のマージの判定に従う(未送信の
   // 結果がある間はローカルの値を保つ、005 Edge Cases)。
   const mergedStreamId = merged.streamId ?? null;
+  // 009-call-order-fairness: 完了時刻はローカル(本ツールで確定した時刻)を
+  // 優先する。電波が無いときに入力した結果は送信が遅れ、start.gg側の
+  // 完了時刻が実際に試合が終わった時刻より遅くなるため。未完了なら消す。
+  const completedAt =
+    merged.status !== "COMPLETED"
+      ? null
+      : (local?.completedAt ?? remote.completedAt ?? null);
   return {
     ...merged,
+    completedAt,
     streamId: mergedStreamId,
     streamOverride:
       mergedStreamId === null || !merged.isStreamed

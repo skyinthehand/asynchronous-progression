@@ -65,6 +65,7 @@ export function generateRoundRobinMatchCards(
         isStreamed: false,
         streamId: null,
         streamOverride: null,
+        completedAt: null,
         correctionOf: null,
         discardedLocalResult: null,
       });

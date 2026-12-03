@@ -289,6 +289,11 @@ const SetNodeSchema = z.object({
   winnerId: z.union([z.string(), z.number()]).nullable(),
   displayScore: z.string().nullable(),
   state: z.number().nullable(),
+  /**
+   * 009-call-order-fairness: 結果が確定した時刻(UNIX秒)。既存のfixture
+   * との互換のためoptional。
+   */
+  completedAt: z.number().nullable().optional(),
 });
 
 /**
@@ -382,6 +387,7 @@ const POOL_DETAIL_QUERY = /* GraphQL */ `
           winnerId
           displayScore
           state
+          completedAt
         }
       }
     }
@@ -644,6 +650,10 @@ export async function fetchPoolDetail(
       // 005-stream-match-lock FR-001: 配信(ストリーム)が割り当てられて
       // いるかどうか。読み取り専用で、常にstart.gg側の最新値で上書きする。
       isStreamed: Boolean(set.stream),
+      completedAt:
+        set.completedAt !== null && set.completedAt !== undefined
+          ? new Date(set.completedAt * 1000).toISOString()
+          : null,
       // 006-stream-unassign-for-result: 上書き後に別の配信が割り当てられた
       // ことを区別するため、配信のIDも持つ。上書きの記録はローカル専用。
       streamId: set.stream ? String(set.stream.id) : null,

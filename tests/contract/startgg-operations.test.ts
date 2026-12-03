@@ -200,6 +200,39 @@ describe("Q1c: listPhasePools", () => {
 });
 
 describe("Q2: fetchPoolDetail", () => {
+  it("maps completedAt (UNIX seconds) to an ISO string, or null (009-call-order-fairness)", async () => {
+    const set = (completedAt: unknown) => ({
+      id: 5000,
+      identifier: "F",
+      round: 1,
+      station: null,
+      slots: [
+        { entrant: { id: 1, name: "Alice" } },
+        { entrant: { id: 2, name: "Bob" } },
+      ],
+      winnerId: 1,
+      displayScore: "2-0",
+      state: 3,
+      ...(completedAt === undefined ? {} : { completedAt }),
+    });
+    for (const [value, expected] of [
+      [1792497996, new Date(1792497996 * 1000).toISOString()],
+      [null, null],
+      [undefined, null],
+    ] as const) {
+      const client = fakeClient({
+        phaseGroup: {
+          id: 1000,
+          displayIdentifier: "Pool 1",
+          bracketType: "DOUBLE_ELIMINATION",
+          sets: { nodes: [set(value)] },
+        },
+      });
+      const detail = await fetchPoolDetail(client, "1000");
+      expect(detail.matchCards[0]?.completedAt).toBe(expected);
+    }
+  });
+
   it("maps PhaseGroup.sets into MatchCard/Entrant domain objects", async () => {
     const client = fakeClient({
       phaseGroup: {

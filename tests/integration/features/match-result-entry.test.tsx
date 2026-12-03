@@ -132,6 +132,26 @@ describe("Score/DQ based result entry (User Story 1)", () => {
     expect(screen.getByText(/\(3-1\)/)).toBeInTheDocument();
   });
 
+  it("records when the result was confirmed (009-call-order-fairness)", async () => {
+    await seedPool([baseCard({})]);
+    const user = userEvent.setup();
+    render(<App />);
+    await acknowledgeNotice(user);
+    await screen.findByText("R1-1");
+
+    const before = Date.now();
+    await selectScore(user, document.body, "Alice", "2");
+    await selectScore(user, document.body, "Bob", "0");
+    await user.click(screen.getByRole("button", { name: "結果を確定" }));
+    await screen.findByText(/勝者: Alice/);
+
+    const card = await (await getDb()).get("matchCards", "card-1");
+    expect(card?.completedAt).toEqual(expect.any(String));
+    expect(Date.parse(card?.completedAt ?? "")).toBeGreaterThanOrEqual(
+      before - 1000,
+    );
+  });
+
   it("auto-fills the unfilled side with 0 (Acceptance Scenario 2)", async () => {
     await seedPool([baseCard({})]);
     const user = userEvent.setup();

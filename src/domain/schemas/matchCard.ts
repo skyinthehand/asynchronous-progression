@@ -113,6 +113,13 @@ export const MatchCardSchema = z.object({
    */
   streamId: z.string().nullable().default(null),
   /**
+   * 009-call-order-fairness: 結果が確定した時刻。次の対戦の候補を先着順
+   * (呼べる状態になった時刻が早い順)に並べるために使う(callOrder.ts)。
+   * 本ツールで確定した時刻を優先し、無ければstart.ggのセットの完了時刻。
+   * 結果の修正では変えない。未完了に戻ったら消す(syncRunner.ts)。
+   */
+  completedAt: z.string().datetime().nullable().default(null),
+  /**
    * 006-stream-unassign-for-result: 本ツールで配信台を上書きした記録
    * (確認モーダルで対戦台をstart.ggに割り当てたときの配信のID)。ローカル
    * 専用で、同期では保持する(start.gg側の配信が外れたら消す)。記録の配信と
