@@ -18,10 +18,16 @@ import {
 interface TournamentDrillDownProps {
   token: string;
   onPoolSelected: (option: ManagedPoolOption) => void;
+  /**
+   * 008-multi-device-setup: 他の端末から受け取った大会・イベント・フェーズ。
+   * 渡されたときは、端末の設定から読む直近の選択の代わりにこれを使い、
+   * プール一覧から始める。
+   */
+  initialSelection?: RecentSelection;
 }
 
 /** 直近に選択した大会・イベント・フェーズ(PoolSelection.handleSelect/InitLogin.handleSelectが保存)。 */
-interface RecentSelection {
+export interface RecentSelection {
   tournamentSlug: string;
   tournamentName: string;
   eventId: string;
@@ -45,6 +51,7 @@ interface RecentSelection {
 export function TournamentDrillDown({
   token,
   onPoolSelected,
+  initialSelection,
 }: TournamentDrillDownProps) {
   const [tournaments, setTournaments] = useState<TournamentOption[] | null>(
     null,
@@ -69,6 +76,9 @@ export function TournamentDrillDown({
   const [recentPools, setRecentPools] = useState<PoolOption[] | null>(null);
   const [changingRecent, setChangingRecent] = useState(false);
 
+  // initialSelection は初期値としてマウント時に1回だけ使う(呼び出し側が
+  // 毎回新しいオブジェクトを渡しても、選び直した状態を上書きしないため)。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: マウント時の初期値のみ使う
   useEffect(() => {
     (async () => {
       const [config, history] = await Promise.all([
@@ -76,7 +86,9 @@ export function TournamentDrillDown({
         getTournamentHistory(),
       ]);
       setSlugHistory(history);
-      if (
+      if (initialSelection) {
+        setRecent(initialSelection);
+      } else if (
         config?.tournamentSlug &&
         config.tournamentName &&
         config.eventId &&

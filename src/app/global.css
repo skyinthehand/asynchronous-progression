@@ -2120,3 +2120,61 @@ label {
   flex-direction: column;
   gap: 18px;
 }
+
+/* 008-multi-device-setup: 他の端末に設定を渡す画面・受け取りの画面。 */
+.setup-share-entry {
+  margin-bottom: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1.5px dashed var(--ink);
+}
+
+.setup-share-qr {
+  display: block;
+  width: min(80vw, 320px);
+  height: auto;
+  margin: 12px auto;
+  background: #fff;
+}
+
+/* 有効期限の明示(spec FR-009a)。 */
+.setup-share-expiry {
+  display: block;
+  background: var(--warn);
+  color: var(--paper);
+  padding: 8px 12px;
+  font-weight: 700;
+}
+
+.setup-share-expiry .mono {
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.setup-share-expired {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.setup-share-copy-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.setup-share-copy-fallback textarea {
+  width: 100%;
+  font-size: 13px;
+}
+
+.setup-receive-screen {
+  padding: 16px;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.setup-receive-actions {
+  display: flex;
+  gap: 8px;
+}

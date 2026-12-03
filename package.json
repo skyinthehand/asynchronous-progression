@@ -20,6 +20,7 @@
   "dependencies": {
     "graphql-request": "^7.1.2",
     "idb": "^8.0.0",
+    "qrcode-generator": "^2.0.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zod": "^3.23.8"
