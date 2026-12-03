@@ -1,3 +1,9 @@
+import { useState } from "react";
+import {
+  type SetupShareParseResult,
+  parseSetupShare,
+} from "../domain/rules/setupShare.js";
+import { SetupReceiveScreen } from "../features/admin/SetupReceiveScreen.js";
 import { HelpButton } from "../features/help/HelpButton.js";
 import { EmergencyContactWarning } from "../features/notice/EmergencyContactWarning.js";
 import { NoticeGate } from "../features/notice/NoticeGate.js";
@@ -34,7 +40,25 @@ function AppContent() {
   );
 }
 
+/**
+ * 008-multi-device-setup: 起動時に1回だけ、URLのフラグメントに他の端末から
+ * 渡された設定(`#setup=`)があるか調べる。あれば、トークンをアドレスバー・
+ * 履歴に残さないよう、すぐにフラグメントを消す(research #4)。
+ */
+function readSetupShareFromUrl(): SetupShareParseResult {
+  const result = parseSetupShare(window.location.hash, new Date());
+  if (result.kind !== "none") {
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${window.location.search}`,
+    );
+  }
+  return result;
+}
+
 export function App() {
+  const [setupShare, setSetupShare] = useState(readSetupShareFromUrl);
   return (
     <RouterProvider>
       <BackgroundSync />
@@ -47,9 +71,17 @@ export function App() {
       {/* ユーザーフィードバック(2026-11-09): 管理画面のパスワードによる
           ログイン・ログアウトは、操作をややこしくするだけのため廃止した
           (紙の進行用紙も誰でも書き換えられる運用で問題がなかった)。 */}
-      <NoticeGate>
-        <AppContent />
-      </NoticeGate>
+      {setupShare.kind !== "none" ? (
+        // 受け取りは初期設定の操作のため、進行ルールの確認より前に出す。
+        <SetupReceiveScreen
+          result={setupShare}
+          onDone={() => setSetupShare({ kind: "none" })}
+        />
+      ) : (
+        <NoticeGate>
+          <AppContent />
+        </NoticeGate>
+      )}
     </RouterProvider>
   );
 }

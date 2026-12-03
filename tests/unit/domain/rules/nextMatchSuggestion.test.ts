@@ -153,8 +153,9 @@ describe("computeNextMatchSuggestions", () => {
     });
   });
 
-  // FR-002〜FR-004: プール抜けの対戦からの遠さが大きい対戦を優先する。
-  describe("distance-based priority (FR-002〜FR-004)", () => {
+  // 呼べる状態になった時刻が同じ(出場元の完了時刻が分からない)場合は、
+  // ラウンドの対応順で早い段が先になる(009 FR-001a)。
+  describe("stage order when callable times are equal (009 FR-001a)", () => {
     it("prioritizes the match farthest from the pool-exit match over a nearer one, even though the anchor itself is not yet eligible", () => {
       const wf = makeCard({
         id: "wf",
@@ -178,7 +179,8 @@ describe("computeNextMatchSuggestions", () => {
         round: 1,
         bracketSide: "WINNERS",
       });
-      // 1台のみ: 距離3のr1が距離2のwsfより優先される。wf(距離1)はまだ
+      // 1台のみ: 呼べる状態になった時刻が同じ(出場元の完了時刻なし)なので、
+      // 段の小さいr1(W1)がwsf(W2)より優先される。wfはまだ
       // 出場者未確定のため候補にすらならない。
       expect(computeNextMatchSuggestions([wf, wsf, r1], ["1"])).toEqual([
         { matchCardId: "r1", table: "1" },
@@ -199,15 +201,14 @@ describe("computeNextMatchSuggestions", () => {
         round: 1,
         bracketSide: "WINNERS",
       });
-      // 2台あれば、距離2のwsfが先、距離1の基準点wf自身も通常どおり
-      // 候補になり得る(基準点であることと候補から外れることは別)。
+      // 2台あれば、段の小さいwsf(W1)が先、wf(W2)も通常どおり候補になる。
       expect(computeNextMatchSuggestions([wf, wsf], ["1", "2"])).toEqual([
         { matchCardId: "wsf", table: "1" },
         { matchCardId: "wf", table: "2" },
       ]);
     });
 
-    it("also applies distance-based priority to the table-less pool-wide fallback (FR-009)", () => {
+    it("also applies the same order to the table-less pool-wide fallback (FR-009)", () => {
       const wf = makeCard({
         id: "wf",
         identifier: "WF",
@@ -236,46 +237,84 @@ describe("computeNextMatchSuggestions", () => {
     });
   });
 
-  // FR-005: 遠さが等しい場合、敗者側を勝者側より優先する。
-  it("prefers the LOSERS-side match over a WINNERS-side match at equal distance (FR-005)", () => {
-    const wf = makeCard({
-      id: "wf",
-      identifier: "WF",
-      round: 2,
-      bracketSide: "WINNERS",
-      entrant1Id: null,
-      entrant2Id: null,
-      entrant1SourceMatchId: "wsf",
+  // 009-call-order-fairness: 先着順(呼べる状態になった時刻が早い対戦から)。
+  // 003 の「遠さが等しければ敗者側を優先」は、待ちが勝者側に偏る原因だった
+  // ため廃止した(Issue #1)。
+  describe("first-come-first-served order (009 FR-001〜FR-001a)", () => {
+    const at = (minutes: number) =>
+      new Date(Date.UTC(2026, 11, 3, 10, minutes)).toISOString();
+    // 出場元の対戦(完了時刻つき)と、そこから上がってきた対戦を作る。
+    function readyMatch(
+      id: string,
+      side: "WINNERS" | "LOSERS",
+      round: number,
+      completedMinutes: number,
+    ): MatchCard[] {
+      const source = makeCard({
+        id: `${id}-src`,
+        identifier: `${id}-src`,
+        round: side === "WINNERS" ? round - 1 : -(Math.abs(round) - 1),
+        bracketSide: side,
+        status: "COMPLETED",
+        winnerId: "x",
+        completedAt: at(completedMinutes),
+      });
+      const match = makeCard({
+        id,
+        identifier: id,
+        round: side === "WINNERS" ? round : -Math.abs(round),
+        bracketSide: side,
+        entrant1SourceMatchId: source.id,
+      });
+      return [source, match];
+    }
+
+    it("suggests a WINNERS-side match that became callable earlier before a LOSERS-side match that became callable later", () => {
+      const cards = [
+        ...readyMatch("w2", "WINNERS", 2, 5),
+        ...readyMatch("l2", "LOSERS", 2, 10),
+      ];
+      expect(computeNextMatchSuggestions(cards, ["1"])).toEqual([
+        { matchCardId: "w2", table: "1" },
+      ]);
     });
-    const wsf = makeCard({
-      id: "wsf",
-      identifier: "WSF",
-      round: 1,
-      bracketSide: "WINNERS",
+
+    it("suggests a LOSERS-side match first when it became callable earlier", () => {
+      const cards = [
+        ...readyMatch("w2", "WINNERS", 2, 10),
+        ...readyMatch("l2", "LOSERS", 2, 5),
+      ];
+      expect(computeNextMatchSuggestions(cards, ["1"])).toEqual([
+        { matchCardId: "l2", table: "1" },
+      ]);
     });
-    const lf = makeCard({
-      id: "lf",
-      identifier: "LF",
-      round: 2,
-      bracketSide: "LOSERS",
-      entrant1Id: null,
-      entrant2Id: null,
-      entrant1SourceMatchId: "lsf",
+
+    it("breaks a tie in callable time by the round-correspondence stage (L2 before W3)", () => {
+      const cards = [
+        ...readyMatch("w3", "WINNERS", 3, 5),
+        ...readyMatch("l2", "LOSERS", 2, 5),
+      ];
+      expect(computeNextMatchSuggestions(cards, ["1"])).toEqual([
+        { matchCardId: "l2", table: "1" },
+      ]);
     });
-    const lsf = makeCard({
-      id: "lsf",
-      identifier: "LSF",
-      round: 1,
-      bracketSide: "LOSERS",
+
+    it("assigns tables in that order when several tables are free", () => {
+      const cards = [
+        ...readyMatch("late", "LOSERS", 2, 20),
+        ...readyMatch("early", "WINNERS", 3, 1),
+        ...readyMatch("mid", "WINNERS", 2, 10),
+      ];
+      expect(computeNextMatchSuggestions(cards, ["1", "2", "3"])).toEqual([
+        { matchCardId: "early", table: "1" },
+        { matchCardId: "mid", table: "2" },
+        { matchCardId: "late", table: "3" },
+      ]);
     });
-    // wsf・lsfは共に距離2。1台のみなので敗者側のlsfが優先される。
-    expect(computeNextMatchSuggestions([wf, wsf, lf, lsf], ["1"])).toEqual([
-      { matchCardId: "lsf", table: "1" },
-    ]);
   });
 
-  // FR-006: 遠さ・側が等しい場合、組合せ図上でより上に表示されている対戦を優先する。
-  it("prefers the match displayed higher on the bracket board when distance and side are both equal (FR-006)", () => {
+  // 呼べる状態になった時刻・段が等しい場合、組合せ図上でより上に表示されている対戦を優先する。
+  it("prefers the match displayed higher on the bracket board when callable time and stage are both equal", () => {
     // 出場元を持たない(=leafな)同一ラウンドの2対戦は、identifier順の
     // 連番でslotが決まる(bracketLayout.tsのフォールバック)。identifier
     // "A"の方が先にslot 0を得るため、"B"より上に表示される。
@@ -340,7 +379,7 @@ describe("computeNextMatchSuggestions", () => {
       ]);
     });
 
-    it("applies distance-based priority using only the WINNERS side when no LOSERS-side cards exist (single elimination)", () => {
+    it("orders by stage using only the WINNERS side when no LOSERS-side cards exist (single elimination)", () => {
       const final = makeCard({
         id: "final",
         identifier: "F",

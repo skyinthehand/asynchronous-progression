@@ -106,6 +106,33 @@ export const MatchCardSchema = z.object({
    */
   isStreamed: z.boolean().default(false),
   /**
+   * 006-stream-unassign-for-result: start.gg上でこの対戦に割り当てられて
+   * いる配信のID(`Set.stream.id`)。`isStreamed`と同じく読み取り専用で、
+   * 同期のたびにstart.gg側の値で上書きする。上書き後に別の配信が割り当て
+   * られたことを区別するために持つ(streamLock.ts)。
+   */
+  streamId: z.string().nullable().default(null),
+  /**
+   * 009-call-order-fairness: 結果が確定した時刻。次の対戦の候補を先着順
+   * (呼べる状態になった時刻が早い順)に並べるために使う(callOrder.ts)。
+   * 本ツールで確定した時刻を優先し、無ければstart.ggのセットの完了時刻。
+   * 結果の修正では変えない。未完了に戻ったら消す(syncRunner.ts)。
+   */
+  completedAt: z.string().datetime().nullable().default(null),
+  /**
+   * 006-stream-unassign-for-result: 本ツールで配信台を上書きした記録
+   * (確認モーダルで対戦台をstart.ggに割り当てたときの配信のID)。ローカル
+   * 専用で、同期では保持する(start.gg側の配信が外れたら消す)。記録の配信と
+   * 現在の配信が同じ間は、配信台より対戦台を優先する(配信ロックしない)。
+   */
+  streamOverride: z
+    .object({
+      streamId: z.string(),
+      overriddenAt: z.string().datetime(),
+    })
+    .nullable()
+    .default(null),
+  /**
    * ユーザーフィードバック(2026-10-20): アプリで入力した結果をstart.ggへ
    * 送信する前に、start.gg側(TOの画面・選手の自己報告等)で別の勝者の
    * 結果が入力されていた場合、start.ggを正としてローカルの結果を破棄する。

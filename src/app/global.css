@@ -545,6 +545,24 @@ label {
   font-size: 14px;
 }
 
+/* 007-add-station-from-picker FR-007a: start.ggに未登録の対戦台がある間の
+   強い注意書き(警告色の背景+太字、通常の暗い背景と区別できるように)。 */
+.sync-status-snackbar--warning {
+  background: var(--warn);
+  color: var(--paper);
+  border: 3px solid var(--accent);
+  font-weight: 700;
+}
+
+.sync-status-snackbar > span {
+  display: block;
+}
+
+.sync-status-snackbar > span + span {
+  margin-top: 0.4rem;
+  font-weight: 500;
+}
+
 .sync-status-reason {
   margin-top: 0.3rem;
 }
@@ -1198,6 +1216,71 @@ label {
   background: var(--paper);
 }
 
+/* 007-add-station-from-picker: start.ggに未登録の対戦台・「＋ 追加」。 */
+.tchip.pending {
+  border-color: var(--warn);
+  border-style: dashed;
+  color: var(--warn);
+}
+
+.tchip.pending.on {
+  background: var(--warn);
+  color: var(--paper);
+}
+
+.tchip.add {
+  border-style: dashed;
+}
+
+.table-add-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.table-add-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.table-add-form input {
+  width: 6em;
+  min-height: 40px;
+  font-size: 16px;
+}
+
+.table-add-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.table-add-notice {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.table-add-form .table-add-notice {
+  flex-basis: 100%;
+}
+
+.table-number-pending {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.table-add-notice.warning {
+  background: var(--warn);
+  color: var(--paper);
+  padding: 8px 10px;
+  font-weight: 700;
+}
+
 .tchip:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
@@ -1249,6 +1332,32 @@ label {
   border: none;
   padding: 0;
   margin-bottom: 0;
+}
+
+/* 006-stream-unassign-for-result FR-002: 配信台を対戦台で上書きする確認
+   モーダル。通常のモーダルとひと目で区別できるよう、警告色の太枠と帯にする
+   (007 の .sync-status-snackbar--warning と揃える)。 */
+.app-modal.stream-override-modal {
+  border: 4px solid var(--warn);
+}
+
+.stream-override-modal .app-modal-header {
+  background: var(--warn);
+  color: var(--paper);
+}
+
+.stream-override-modal .app-modal-header .app-modal-close {
+  color: var(--paper);
+  border-color: var(--paper);
+}
+
+.stream-override-reminder {
+  background: var(--warn);
+  color: var(--paper);
+  border: 3px solid var(--accent);
+  padding: 10px 12px;
+  font-weight: 700;
+  font-size: 15px;
 }
 
 .app-modal-footer {
@@ -2010,4 +2119,62 @@ label {
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+/* 008-multi-device-setup: 他の端末に設定を渡す画面・受け取りの画面。 */
+.setup-share-entry {
+  margin-bottom: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1.5px dashed var(--ink);
+}
+
+.setup-share-qr {
+  display: block;
+  width: min(80vw, 320px);
+  height: auto;
+  margin: 12px auto;
+  background: #fff;
+}
+
+/* 有効期限の明示(spec FR-009a)。 */
+.setup-share-expiry {
+  display: block;
+  background: var(--warn);
+  color: var(--paper);
+  padding: 8px 12px;
+  font-weight: 700;
+}
+
+.setup-share-expiry .mono {
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.setup-share-expired {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.setup-share-copy-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.setup-share-copy-fallback textarea {
+  width: 100%;
+  font-size: 13px;
+}
+
+.setup-receive-screen {
+  padding: 16px;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.setup-receive-actions {
+  display: flex;
+  gap: 8px;
 }

@@ -148,6 +148,27 @@ describe("Match result correction (User Story 6)", () => {
     expect(card?.winnerId).toBe("e2");
   });
 
+  it("keeps the original completion time when the result is corrected (009-call-order-fairness)", async () => {
+    const db = await getDb();
+    const original = await db.get("matchCards", "card-1");
+    const completedAt = "2026-12-01T10:00:00.000Z";
+    await db.put("matchCards", { ...original, completedAt });
+    const user = userEvent.setup();
+    render(<App />);
+    await acknowledgeNotice(user);
+
+    const r1 = (await screen.findByText("R1-1")).closest("li");
+    if (!r1) throw new Error("round 1 card not found");
+    await user.click(r1);
+    await screen.findByRole("heading", { name: "R1-1の編集" });
+    await selectScore(user, document.body, "Bob", "1");
+    await user.click(screen.getByRole("button", { name: "修正を確定" }));
+
+    const card = await db.get("matchCards", "card-1");
+    expect(card?.winnerId).toBe("e2");
+    expect(card?.completedAt).toBe(completedAt);
+  });
+
   it("records a correction of an already-synced result (correctionOf + editHistory) so sync sends it instead of discarding it (2026-11-09)", async () => {
     const db = await getDb();
     const synced = await db.get("matchCards", "card-1");

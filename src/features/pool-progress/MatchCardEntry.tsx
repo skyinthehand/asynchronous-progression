@@ -5,11 +5,14 @@ import type { MatchCard } from "../../domain/entities/matchCard.js";
 import { lockedTooltipText } from "../../domain/rules/editLock.js";
 import { slotTakesWinner } from "../../domain/rules/matchProgression.js";
 import {
+  canOverrideStream,
   isStreamLocked,
   streamBadgeLabel,
 } from "../../domain/rules/streamLock.js";
 import type { MatchResultSubmission } from "./ScoreEntryForm.js";
 import { ScoreEntryForm } from "./ScoreEntryForm.js";
+import { StreamOverrideModal } from "./StreamOverrideModal.js";
+import { useTableAddition } from "./TableAdditionContext.js";
 import { TableChips } from "./TableChips.js";
 
 interface MatchCardEntryProps {
@@ -197,6 +200,10 @@ export function MatchCardEntry({
   readOnly,
 }: MatchCardEntryProps) {
   const [editModalOpen, setEditModalOpen] = useState(false);
+  // 006-stream-unassign-for-result: 配信台を対戦台で上書きする確認モーダル。
+  const [overrideModalOpen, setOverrideModalOpen] = useState(false);
+  // 007-add-station-from-picker: 対戦台の追加(提供されている画面のみ)。
+  const tableAddition = useTableAddition();
   // artifact更新(2026-10-17): 修正不可の注意書きを鍵マークのツールチップ
   // (クリックで開閉)に出し分けるための開閉状態。
   const [lockTipOpen, setLockTipOpen] = useState(false);
@@ -231,17 +238,33 @@ export function MatchCardEntry({
   // 実際に表示されるかどうか(下の即時保存の注記をどちらの文言にするか・
   // そもそも表示するかの判定に使う)。
   const showStateSection = !hasPendingSlot && card.status !== "COMPLETED";
-  const showTableChips = tableNumbers.length > 0;
+  // 007-add-station-from-picker FR-008: 対戦台の追加が使えるときは、
+  // プールの対戦台が0台でも選択欄(「未設定」と「＋ 追加」)を出し、プール
+  // 開始時の対戦台の登録も編集画面から行えるようにする。
+  const showTableChips = tableNumbers.length > 0 || tableAddition !== null;
+
+  // 006-stream-unassign-for-result FR-001: 配信予定(未着手・呼び出し中)で
+  // 配信ロックされた対戦は、タップで確認モーダルを開く(上書きの操作が
+  // 提供されている画面のみ)。配信中・確定済みはこれまで通り何も開かない。
+  const canOpenOverride =
+    !canEdit &&
+    tableAddition?.overrideStream !== undefined &&
+    canOverrideStream(card, {
+      readOnly: Boolean(readOnly),
+      isPreviewMode: false,
+    });
+  const isClickable = canEdit || canOpenOverride;
 
   function openEditModal() {
     if (canEdit) setEditModalOpen(true);
+    else if (canOpenOverride) setOverrideModalOpen(true);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLLIElement>) {
-    if (!canEdit) return;
+    if (!isClickable) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      setEditModalOpen(true);
+      openEditModal();
     }
   }
 
@@ -250,7 +273,7 @@ export function MatchCardEntry({
       className={[
         "match-card",
         `match-card-${variant}`,
-        canEdit ? "match-card-clickable" : "",
+        isClickable ? "match-card-clickable" : "",
         isNext ? "match-card-next" : "",
         card.status === "IN_PROGRESS" ? "match-card-in-progress" : "",
         card.status === "CALLED" ? "match-card-called" : "",
@@ -258,10 +281,10 @@ export function MatchCardEntry({
         .filter(Boolean)
         .join(" ")}
       style={style}
-      onClick={canEdit ? openEditModal : undefined}
-      onKeyDown={canEdit ? handleKeyDown : undefined}
-      role={canEdit ? "button" : undefined}
-      tabIndex={canEdit ? 0 : undefined}
+      onClick={isClickable ? openEditModal : undefined}
+      onKeyDown={isClickable ? handleKeyDown : undefined}
+      role={isClickable ? "button" : undefined}
+      tabIndex={isClickable ? 0 : undefined}
     >
       <span className="match-card-side-id mono">{card.identifier}</span>
       <span className="match-card-box">
@@ -353,6 +376,35 @@ export function MatchCardEntry({
           {lockedTooltipText(card, matchCards)}
         </div>
       )}
+      {overrideModalOpen && tableAddition?.overrideStream && (
+        // カード全体のonClickへのクリック伝播を止めるためだけのラッパー。
+        // biome-ignore lint/a11y/useKeyWithClickEvents: 伝播停止のみが目的
+        <div onClick={(event) => event.stopPropagation()}>
+          <StreamOverrideModal
+            card={card}
+            tableNumbers={tableNumbers.filter(
+              (number) => !tableAddition.pendingNumbers.includes(number),
+            )}
+            matchCards={matchCards}
+            onOverride={(tableNumber) =>
+              tableAddition.overrideStream
+                ? tableAddition.overrideStream(card.id, tableNumber)
+                : Promise.resolve({
+                    kind: "unavailable" as const,
+                    message: "配信台を外せません。",
+                  })
+            }
+            onAddTable={(input) => tableAddition.addTable(card.id, input)}
+            onSuggestNumber={tableAddition.suggestTableNumber}
+            onClose={() => setOverrideModalOpen(false)}
+            onOverridden={() => {
+              // spec FR-004: 上書きできたら、続けて通常の編集モーダルを開く。
+              setOverrideModalOpen(false);
+              setEditModalOpen(true);
+            }}
+          />
+        </div>
+      )}
       {editModalOpen && (
         // カード全体のonClickへのクリック伝播を止めるためだけのラッパー
         // (それ自体は操作対象ではないためキーボード操作は不要)。
@@ -429,6 +481,13 @@ export function MatchCardEntry({
                       onSelect={(tableNumber) =>
                         onAssignTable(card.id, tableNumber)
                       }
+                      onAddTable={
+                        tableAddition
+                          ? (input) => tableAddition.addTable(card.id, input)
+                          : undefined
+                      }
+                      onSuggestNumber={tableAddition?.suggestTableNumber}
+                      pendingNumbers={tableAddition?.pendingNumbers}
                     />
                   )}
                   {/* ユーザーフィードバック(2026-10-19): 状態・対戦台は

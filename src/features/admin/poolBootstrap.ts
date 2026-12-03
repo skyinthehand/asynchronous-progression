@@ -25,5 +25,6 @@ export async function ensurePoolFromOption(
     phaseName: option.phaseName,
     onboardingCompletedAt: existing?.onboardingCompletedAt ?? null,
     tableNumbers: existing?.tableNumbers ?? [],
+    pendingStationNumbers: existing?.pendingStationNumbers ?? [],
   });
 }

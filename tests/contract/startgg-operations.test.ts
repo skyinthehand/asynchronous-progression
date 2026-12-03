@@ -4,9 +4,11 @@ import type { MatchCard } from "../../src/domain/entities/matchCard.js";
 import {
   assignStationToSet,
   buildReportBracketSetInput,
+  createStation,
   fetchEventRules,
   fetchNextMatch,
   fetchPoolDetail,
+  fetchStationList,
   fetchStations,
   listMyTournaments,
   listPhasePools,
@@ -198,6 +200,39 @@ describe("Q1c: listPhasePools", () => {
 });
 
 describe("Q2: fetchPoolDetail", () => {
+  it("maps completedAt (UNIX seconds) to an ISO string, or null (009-call-order-fairness)", async () => {
+    const set = (completedAt: unknown) => ({
+      id: 5000,
+      identifier: "F",
+      round: 1,
+      station: null,
+      slots: [
+        { entrant: { id: 1, name: "Alice" } },
+        { entrant: { id: 2, name: "Bob" } },
+      ],
+      winnerId: 1,
+      displayScore: "2-0",
+      state: 3,
+      ...(completedAt === undefined ? {} : { completedAt }),
+    });
+    for (const [value, expected] of [
+      [1792497996, new Date(1792497996 * 1000).toISOString()],
+      [null, null],
+      [undefined, null],
+    ] as const) {
+      const client = fakeClient({
+        phaseGroup: {
+          id: 1000,
+          displayIdentifier: "Pool 1",
+          bracketType: "DOUBLE_ELIMINATION",
+          sets: { nodes: [set(value)] },
+        },
+      });
+      const detail = await fetchPoolDetail(client, "1000");
+      expect(detail.matchCards[0]?.completedAt).toBe(expected);
+    }
+  });
+
   it("maps PhaseGroup.sets into MatchCard/Entrant domain objects", async () => {
     const client = fakeClient({
       phaseGroup: {
@@ -360,6 +395,9 @@ describe("Q2: fetchPoolDetail", () => {
 
     const detail = await fetchPoolDetail(client, "1000");
     expect(detail.matchCards[0].isStreamed).toBe(true);
+    // 006-stream-unassign-for-result: 配信のIDも持ち、上書きの記録は付かない。
+    expect(detail.matchCards[0].streamId).toBe("999");
+    expect(detail.matchCards[0].streamOverride).toBeNull();
   });
 
   it("maps each slot's prereqPlacement (1=winner, 2=loser) to entrant1/2SourcePlacement (grand final reset, 2026-11-08)", async () => {
@@ -590,6 +628,7 @@ describe("Q2: fetchPoolDetail", () => {
 
     const detail = await fetchPoolDetail(client, "1000");
     expect(detail.matchCards[0].isStreamed).toBe(false);
+    expect(detail.matchCards[0].streamId).toBeNull();
   });
 
   it("treats a missing stream field (older fixture shape) as isStreamed: false", async () => {
@@ -617,6 +656,7 @@ describe("Q2: fetchPoolDetail", () => {
 
     const detail = await fetchPoolDetail(client, "1000");
     expect(detail.matchCards[0].isStreamed).toBe(false);
+    expect(detail.matchCards[0].streamId).toBeNull();
   });
 
   it("maps slot prereqType/prereqId into entrantSourceMatchId for bracket connector lines (FR-023)", async () => {
@@ -1101,6 +1141,90 @@ describe("Q5: fetchStations", () => {
     });
 
     expect(await fetchStations(client, "impact-major-4")).toEqual([]);
+  });
+});
+
+describe("Q5': fetchStationList (007-add-station-from-picker)", () => {
+  it("returns the tournament id together with the stations", async () => {
+    const requestMock = vi.fn().mockResolvedValue({
+      tournament: {
+        id: 77,
+        stations: {
+          nodes: [
+            { id: 900, number: 1 },
+            { id: 901, number: null },
+          ],
+        },
+      },
+    });
+    const client = { request: requestMock } as unknown as GraphQLClient;
+
+    expect(await fetchStationList(client, "impact-major-4")).toEqual({
+      tournamentId: "77",
+      stations: [{ stationId: "900", number: "1" }],
+      truncated: false,
+    });
+    expect(requestMock.mock.calls[0]?.[0]).toContain("id");
+  });
+
+  it("sets truncated when the page is full", async () => {
+    const nodes = Array.from({ length: 100 }, (_, index) => ({
+      id: 1000 + index,
+      number: index + 1,
+    }));
+    const client = fakeClient({
+      tournament: { id: "77", stations: { nodes } },
+    });
+
+    expect((await fetchStationList(client, "t")).truncated).toBe(true);
+  });
+
+  it("throws when the tournament is missing", async () => {
+    await expect(
+      fetchStationList(fakeClient({ tournament: null }), "t"),
+    ).rejects.toThrow();
+  });
+
+  it("throws when the tournament id is missing", async () => {
+    await expect(
+      fetchStationList(
+        fakeClient({ tournament: { stations: { nodes: [] } } }),
+        "t",
+      ),
+    ).rejects.toThrow();
+  });
+});
+
+describe("M5: createStation (007-add-station-from-picker)", () => {
+  it("sends tournamentId and the integer number, and maps the response", async () => {
+    const requestMock = vi
+      .fn()
+      .mockResolvedValue({ upsertStation: { id: 950, number: 12 } });
+    const client = { request: requestMock } as unknown as GraphQLClient;
+
+    expect(await createStation(client, "77", 12)).toEqual({
+      stationId: "950",
+      number: "12",
+    });
+    expect(requestMock).toHaveBeenCalledWith(
+      expect.stringContaining("upsertStation"),
+      { tournamentId: "77", number: 12 },
+    );
+  });
+
+  it("falls back to the input number when the response has none", async () => {
+    const client = fakeClient({ upsertStation: { id: "950", number: null } });
+
+    expect(await createStation(client, "77", 12)).toEqual({
+      stationId: "950",
+      number: "12",
+    });
+  });
+
+  it("throws when upsertStation is null", async () => {
+    await expect(
+      createStation(fakeClient({ upsertStation: null }), "77", 12),
+    ).rejects.toThrow();
   });
 });
 
