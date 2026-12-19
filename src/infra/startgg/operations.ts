@@ -238,6 +238,12 @@ export interface ManagedPoolOption {
 // --- Q2: pool detail (match cards + entrants) ---
 
 const SetSlotSchema = z.object({
+  /**
+   * 枠の番号(0始まり)。結果のスコアは枠の番号で送るため、出場者の並びを
+   * これに揃える(010-usability-signifiers #5)。旧形式のfixture互換のため
+   * optional。
+   */
+  slotIndex: z.number().int().nullable().optional(),
   /** ブラケット接続線の再現用(FR-023)。旧形式のfixture互換のためoptional。 */
   prereqType: z.string().nullable().optional(),
   prereqId: z.union([z.string(), z.number()]).nullable().optional(),
@@ -369,6 +375,7 @@ const POOL_DETAIL_QUERY = /* GraphQL */ `
             id
           }
           slots {
+            slotIndex
             prereqType
             prereqId
             prereqPlacement
@@ -579,7 +586,9 @@ export async function fetchPoolDetail(
 
   const entrantById = new Map<string, Entrant>();
   const matchCards: MatchCard[] = setNodes.map((set) => {
-    const [slot1, slot2] = set.slots;
+    const [slot1, slot2] = [...set.slots].sort(
+      (a, b) => (a.slotIndex ?? 0) - (b.slotIndex ?? 0),
+    );
     const entrant1Id = slot1?.entrant?.id ?? null;
     const entrant2Id = slot2?.entrant?.id ?? null;
     const entrant1SourceMatchId =
@@ -946,14 +955,9 @@ export const ReportBracketSetInputSchema = z.object({
   setId: z.string().min(1),
   winnerId: z.string().min(1),
   isDQ: z.boolean().optional(),
-  gameData: z
-    .array(
-      z.object({
-        gameNum: z.number().int().positive(),
-        winnerId: z.string().min(1),
-      }),
-    )
-    .optional(),
+  /** 枠0・枠1の出場者の勝ち数。isDQとは併用できない(start.gg側の制約)。 */
+  entrant1Score: z.number().int().nonnegative().optional(),
+  entrant2Score: z.number().int().nonnegative().optional(),
 });
 
 const ReportBracketSetResponseSchema = z.object({
@@ -972,13 +976,15 @@ const REPORT_BRACKET_SET_MUTATION = /* GraphQL */ `
     $setId: ID!
     $winnerId: ID!
     $isDQ: Boolean
-    $gameData: [BracketSetGameDataInput]
+    $entrant1Score: Int
+    $entrant2Score: Int
   ) {
     reportBracketSet(
       setId: $setId
       winnerId: $winnerId
       isDQ: $isDQ
-      gameData: $gameData
+      entrant1Score: $entrant1Score
+      entrant2Score: $entrant2Score
     ) {
       id
       winnerId
@@ -1000,13 +1006,14 @@ export interface ReportResultOutcome {
  * 反映されない不具合があった。MatchCardのスコア/DQ/W(002-match-scoring-
  * and-flow)からreportBracketSetの入力を組み立てる。
  *
- * - DQ: 実際にゲームは行われていないため`gameData`は送らず`isDQ: true`のみ。
+ * - DQ: 実際にゲームは行われていないためスコアは送らず`isDQ: true`のみ。
  * - W(スコア不明の勝ちのみ判明): 存在しないスコアを捏造できないため
- *   `gameData`は送らない。
- * - 通常のスコア入力: `gameData`をentrant1Score+entrant2Score件の
- *   `{gameNum, winnerId}`に展開する(entrant1の勝ち数分→entrant2の勝ち数分
- *   の順)。resolveMatchResult()が同点を既にエラーとして弾いているため、
- *   ここに到達する時点でスコアが同点になることはない。
+ *   スコアは送らない。
+ * - 通常のスコア入力: 勝ち数だけを`entrant1Score`(枠0)・`entrant2Score`
+ *   (枠1)で送る(010-usability-signifiers #5)。以前は勝ち数から作った
+ *   ゲームの並びを`gameData`で送っていたため、実際と違う順番が記録されて
+ *   いた。start.gg側の制約で`isDQ`・`gameData`とは併用できず、勝者の
+ *   スコアが必ず大きい必要がある(resolveMatchResult()が同点を弾く)。
  */
 export function buildReportBracketSetInput(
   card: MatchCard,
@@ -1018,19 +1025,15 @@ export function buildReportBracketSetInput(
   if (card.entrant1W || card.entrant2W) {
     return { setId: card.id, winnerId, isDQ: false };
   }
-  const entrant1Wins = card.entrant1Score ?? 0;
-  const entrant2Wins = card.entrant2Score ?? 0;
-  const gameData = [
-    ...Array.from({ length: entrant1Wins }, () => card.entrant1Id),
-    ...Array.from({ length: entrant2Wins }, () => card.entrant2Id),
-  ]
-    .filter((entrantId): entrantId is string => entrantId !== null)
-    .map((entrantId, index) => ({ gameNum: index + 1, winnerId: entrantId }));
+  // スコアの記録が無い結果は、勝者だけを送る。
+  if (card.entrant1Score === null && card.entrant2Score === null) {
+    return { setId: card.id, winnerId, isDQ: false };
+  }
   return {
     setId: card.id,
     winnerId,
-    isDQ: false,
-    gameData: gameData.length > 0 ? gameData : undefined,
+    entrant1Score: card.entrant1Score ?? 0,
+    entrant2Score: card.entrant2Score ?? 0,
   };
 }
 

@@ -4,7 +4,6 @@ import {
   getNotice,
   getStartggConfig,
 } from "../../infra/storage/adminRepository.js";
-import { syncNotice } from "./noticeSync.js";
 
 interface UseNoticeResult {
   notice: Notice | null;
@@ -12,7 +11,7 @@ interface UseNoticeResult {
   loading: boolean;
 }
 
-/** 注意書きの取得(キャッシュ読み込み→バックグラウンド同期試行)を担う共有フック。 */
+/** 進行ルール・案内文(本ツールの設定)を読み込む共有フック。 */
 export function useNotice(): UseNoticeResult {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [loading, setLoading] = useState(true);
@@ -28,18 +27,10 @@ export function useNotice(): UseNoticeResult {
           setNotice(cached);
         }
       }
-      try {
-        const fresh = await syncNotice();
-        if (!cancelled && fresh) {
-          setNotice(fresh);
-        }
-      } catch {
-        // オフライン・未設定時はキャッシュの表示を継続する(FR-012相当の
-        // 精神をNoticeにも適用: 通信不可がユーザー操作を止めない)。
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+      // 010-usability-signifiers(#3): start.gg からの自動の取り込みはしない
+      // (進行ルールは管理画面で記入する)。
+      if (!cancelled) {
+        setLoading(false);
       }
     }
 

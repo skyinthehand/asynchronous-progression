@@ -38,7 +38,6 @@ import {
   saveMatchCards,
 } from "../../infra/storage/matchCardRepository.js";
 import { getPool, savePool } from "../../infra/storage/poolRepository.js";
-import { syncNotice } from "../notice/noticeSync.js";
 import { requestSyncStatusRefresh } from "./syncStatusRefresh.js";
 import { deriveIsStale } from "./syncStatusRules.js";
 
@@ -638,11 +637,9 @@ async function runSyncOnce(): Promise<SyncResult> {
       });
     }
 
-    try {
-      await syncNotice();
-    } catch {
-      // 注意書き同期の失敗は対戦進行の同期を妨げない。
-    }
+    // 010-usability-signifiers(#3): 進行ルールは本ツールの設定で記入する
+    // ものにしたため、同期では start.gg の Rules を取り込まない
+    // (取り込みは管理画面の「Rules読込」だけ)。
 
     if (pushErrors.length === 0) {
       await saveSyncStatus({

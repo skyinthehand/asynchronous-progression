@@ -97,7 +97,7 @@ async function seedPool() {
 }
 
 async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByText(/進行ルールをまだ取得できていません/);
+  await screen.findByText(/進行ルールが設定されていません/);
   await user.click(screen.getByRole("button", { name: "内容を確認しました" }));
 }
 

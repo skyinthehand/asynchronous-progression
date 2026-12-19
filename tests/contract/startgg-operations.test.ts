@@ -200,6 +200,36 @@ describe("Q1c: listPhasePools", () => {
 });
 
 describe("Q2: fetchPoolDetail", () => {
+  it("orders entrants by slotIndex, which set-level scores rely on (010 #5)", async () => {
+    const client = fakeClient({
+      phaseGroup: {
+        id: 1000,
+        displayIdentifier: "Pool 1",
+        bracketType: "DOUBLE_ELIMINATION",
+        sets: {
+          nodes: [
+            {
+              id: 5000,
+              identifier: "F",
+              round: 1,
+              station: null,
+              slots: [
+                { slotIndex: 1, entrant: { id: 2, name: "Bob" } },
+                { slotIndex: 0, entrant: { id: 1, name: "Alice" } },
+              ],
+              winnerId: null,
+              displayScore: null,
+              state: 1,
+            },
+          ],
+        },
+      },
+    });
+    expect((await fetchPoolDetail(client, "1000")).matchCards[0]).toMatchObject(
+      { entrant1Id: "1", entrant2Id: "2" },
+    );
+  });
+
   it("maps completedAt (UNIX seconds) to an ISO string, or null (009-call-order-fairness)", async () => {
     const set = (completedAt: unknown) => ({
       id: 5000,
@@ -1021,7 +1051,7 @@ describe("M1: reportMatchResult", () => {
     ).rejects.toThrow();
   });
 
-  it("sends gameData/isDQ as mutation variables (2026-08-13: score was not being transmitted)", async () => {
+  it("sends the set score as mutation variables (010 #5)", async () => {
     const requestMock = vi.fn().mockResolvedValue({
       reportBracketSet: [
         { id: 5000, winnerId: 1, displayScore: "3-1", state: 3 },
@@ -1032,56 +1062,37 @@ describe("M1: reportMatchResult", () => {
     await reportMatchResult(client, {
       setId: "5000",
       winnerId: "1",
-      isDQ: false,
-      gameData: [
-        { gameNum: 1, winnerId: "1" },
-        { gameNum: 2, winnerId: "1" },
-        { gameNum: 3, winnerId: "1" },
-        { gameNum: 4, winnerId: "2" },
-      ],
+      entrant1Score: 3,
+      entrant2Score: 1,
     });
 
     expect(requestMock).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        setId: "5000",
-        winnerId: "1",
-        isDQ: false,
-        gameData: [
-          { gameNum: 1, winnerId: "1" },
-          { gameNum: 2, winnerId: "1" },
-          { gameNum: 3, winnerId: "1" },
-          { gameNum: 4, winnerId: "2" },
-        ],
-      }),
+      expect.stringContaining("entrant1Score: $entrant1Score"),
+      { setId: "5000", winnerId: "1", entrant1Score: 3, entrant2Score: 1 },
     );
   });
 });
 
 describe("buildReportBracketSetInput", () => {
-  it("builds gameData sized by entrant1Score+entrant2Score wins, entrant1's wins first", () => {
+  it("sends only the number of games won by each entrant (010 #5)", () => {
     const card = makeCard({
       entrant1Id: "e1",
       entrant2Id: "e2",
-      winnerId: "e1",
-      entrant1Score: 3,
-      entrant2Score: 1,
+      winnerId: "e2",
+      entrant1Score: 1,
+      entrant2Score: 3,
     });
 
+    // isDQ・gameData はスコアと併用できないため、含めない。
     expect(buildReportBracketSetInput(card)).toEqual({
       setId: "set-1",
-      winnerId: "e1",
-      isDQ: false,
-      gameData: [
-        { gameNum: 1, winnerId: "e1" },
-        { gameNum: 2, winnerId: "e1" },
-        { gameNum: 3, winnerId: "e1" },
-        { gameNum: 4, winnerId: "e2" },
-      ],
+      winnerId: "e2",
+      entrant1Score: 1,
+      entrant2Score: 3,
     });
   });
 
-  it("sends isDQ:true with no gameData when a DQ decided the match", () => {
+  it("sends isDQ:true with no score when a DQ decided the match", () => {
     const card = makeCard({
       entrant1Id: "e1",
       entrant2Id: "e2",
@@ -1096,7 +1107,7 @@ describe("buildReportBracketSetInput", () => {
     });
   });
 
-  it("sends no gameData when only the winner is known (W, score unknown)", () => {
+  it("sends no score when only the winner is known (W, score unknown)", () => {
     const card = makeCard({
       entrant1Id: "e1",
       entrant2Id: "e2",

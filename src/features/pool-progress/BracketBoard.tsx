@@ -57,7 +57,9 @@ interface BracketBoardProps {
  */
 const COLUMN_WIDTH = 220;
 const COLUMN_GAP = 32;
-const ROW_HEIGHT = 160;
+// 010-usability-signifiers(#7): カードを start.gg に近い小さな形にし、上下の
+// スクロール量を半分以下にするため 160 → 72 にした(カードの高さは約68px)。
+export const ROW_HEIGHT = 72;
 const HEADER_HEIGHT = 24;
 
 function sideLabel(side: BracketSide) {

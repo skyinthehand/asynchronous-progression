@@ -804,6 +804,18 @@ label {
   background: #f7f7f7;
 }
 
+/* 010-usability-signifiers: 押せないカードは薄い破線の枠にし、押せる
+   カード(実線・ホバーで色が変わる)と見た目で区別する。 */
+.match-card-static .match-card-box {
+  border-style: dashed;
+  border-color: #bdbdbd;
+}
+
+.match-card-reason {
+  font-size: 12px;
+  cursor: help;
+}
+
 .match-card-clickable:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
@@ -2177,4 +2189,136 @@ label {
 .setup-receive-actions {
   display: flex;
   gap: 8px;
+}
+
+/* 010-usability-signifiers(#7): 段階の帯(① 点呼 → ② 注意事項の説明 → ③ 進行)。 */
+.pool-stage-guide {
+  border: 2px solid var(--ink);
+  padding: 10px 12px;
+  margin-bottom: 1rem;
+  background: var(--paper);
+}
+
+.pool-stage-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.pool-stage-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1.5px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 4px 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pool-stage-step.done {
+  color: #6b6b6b;
+  border-color: #bdbdbd;
+}
+
+.pool-stage-step.current {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.pool-stage-num {
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.pool-stage-todo p {
+  margin: 0 0 6px;
+}
+
+.pool-stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn-link {
+  all: unset;
+  cursor: pointer;
+  text-decoration: underline;
+  font-size: 13px;
+}
+
+.btn-link:focus-visible {
+  outline: 3px solid var(--accent);
+}
+
+.pool-stage-notice {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--ink);
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+/* 010-usability-signifiers(#2): 予選の最後の対戦の案内。 */
+.final-match-notice-modal .final-match-notice-names {
+  font-weight: 700;
+}
+
+.final-match-notice-modal .final-match-notice-message {
+  white-space: pre-wrap;
+  font-size: 16px;
+}
+
+/* 010-usability-signifiers(#3): 管理画面の進行ルール・案内文。 */
+.notice-admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.notice-admin-field textarea {
+  width: 100%;
+  font-size: 14px;
+}
+
+.notice-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* 010-usability-signifiers(#7): ブラケットのカードを start.gg に近い小さな
+   2段(選手ごとに1行)にし、上下のスクロールを減らす(BracketBoard.tsx の
+   ROW_HEIGHT 72 に収まる高さ: 選手の行 24px × 2 + 状態の行 16px + 枠)。
+   カード全体が押せる範囲なので、押しやすさはカード単位で保つ。 */
+.bracket-tree-matches .match-card-player {
+  height: 24px;
+  font-size: 13px;
+}
+
+.bracket-tree-matches .match-card-player-seed {
+  width: 22px;
+  font-size: 10px;
+}
+
+.bracket-tree-matches .match-card-player-score {
+  width: 26px;
+}
+
+.bracket-tree-matches .match-card-meta-row {
+  height: 16px;
+  font-size: 10px;
+  padding: 0 6px;
+}
+
+.bracket-tree-matches .match-card-side-id {
+  padding-top: 4px;
 }

@@ -7,17 +7,31 @@ import {
   createSetupShare,
   formatExpiryTime,
 } from "../../domain/rules/setupShare.js";
+import type { Notice } from "../../domain/schemas/notice.js";
 import type { SetupShare } from "../../domain/schemas/setupShare.js";
 import type { StartggIntegrationConfig } from "../../domain/schemas/startggConfig.js";
+import { getNotice } from "../../infra/storage/adminRepository.js";
 
 interface SetupShareModalProps {
   config: StartggIntegrationConfig;
   onClose: () => void;
 }
 
-/** QRコードを、ライブラリの文字列出力を使わずにReactの要素として描く。 */
-function QrCodeSvg({ text }: { text: string }) {
-  const { size, cells } = useMemo(() => {
+/**
+ * 010-usability-signifiers: 進行ルールを載せると URL が長くなり QR コードに
+ * 入りきらないことがある。読み取りやすい長さを超える・生成に失敗する場合は
+ * null を返し、リンクのコピーだけで渡す。
+ */
+const MAX_QR_URL_LENGTH = 1500;
+
+interface QrCells {
+  size: number;
+  cells: { row: number; col: number }[];
+}
+
+function buildQrCells(text: string): QrCells | null {
+  if (text.length > MAX_QR_URL_LENGTH) return null;
+  try {
     const qr = qrcode(0, "M");
     qr.addData(text);
     qr.make();
@@ -29,7 +43,14 @@ function QrCodeSvg({ text }: { text: string }) {
       }
     }
     return { size: count, cells: dark };
-  }, [text]);
+  } catch {
+    return null;
+  }
+}
+
+/** QRコードを、ライブラリの文字列出力を使わずにReactの要素として描く。 */
+function QrCodeSvg({ qr }: { qr: QrCells }) {
+  const { size, cells } = qr;
   // 周囲に4セル分の余白(quiet zone)を取る。
   const margin = 4;
   const total = size + margin * 2;
@@ -72,9 +93,25 @@ type CopyState = "idle" | "copied" | "failed";
  * (spec FR-003・FR-009a・FR-009b)。閉じたら渡す設定は破棄する(FR-008)。
  */
 export function SetupShareModal({ config, onClose }: SetupShareModalProps) {
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [share, setShare] = useState<SetupShare | null>(() =>
     createSetupShare(config, new Date()),
   );
+
+  // 010-usability-signifiers: 進行ルール・案内文も一緒に渡す(読み込めたら
+  // 作り直す)。
+  useEffect(() => {
+    let cancelled = false;
+    if (!config.tournamentSlug) return;
+    getNotice(config.tournamentSlug).then((loaded) => {
+      if (cancelled || !loaded) return;
+      setNotice(loaded);
+      setShare(createSetupShare(config, new Date(), loaded));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [config]);
   const [now, setNow] = useState(() => Date.now());
   const [copyState, setCopyState] = useState<CopyState>("idle");
 
@@ -94,11 +131,12 @@ export function SetupShareModal({ config, onClose }: SetupShareModalProps) {
     [share],
   );
 
+  const qr = useMemo(() => (url ? buildQrCells(url) : null), [url]);
   const remainingMs = share ? new Date(share.expiresAt).getTime() - now : 0;
   const expired = remainingMs <= 0;
 
   function regenerate() {
-    setShare(createSetupShare(config, new Date()));
+    setShare(createSetupShare(config, new Date(), notice));
     setNow(Date.now());
     setCopyState("idle");
   }
@@ -139,7 +177,14 @@ export function SetupShareModal({ config, onClose }: SetupShareModalProps) {
             まで(10分間)有効です。残り{" "}
             <span className="mono">{formatRemaining(remainingMs)}</span>
           </output>
-          <QrCodeSvg text={url} />
+          {qr ? (
+            <QrCodeSvg qr={qr} />
+          ) : (
+            <p role="alert" className="setup-share-no-qr">
+              進行ルールが長いため QR
+              コードに入りません。「リンクをコピー」でリンクを送ってください。
+            </p>
+          )}
           <p>受け取る端末のカメラで読み取ってください。</p>
           <p className="note-line">
             トークンと大会・イベント・フェーズ({share.tournamentName} /{" "}

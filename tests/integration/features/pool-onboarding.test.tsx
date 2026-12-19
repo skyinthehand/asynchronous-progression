@@ -49,6 +49,14 @@ async function seedFreshPool() {
     // 未設定(初回)の状態を再現する。
     onboardingCompletedAt: null,
   });
+  // 010-usability-signifiers(#3): 進行ルールは本ツールの設定で記入する
+  // ものになった(start.gg から自動では取り込まない)。
+  await db.put("notice", {
+    tournamentSlug: "impact-major-4",
+    body: "緊急連絡先: 080-1234-5678",
+    hasEmergencyContact: true,
+    lastSyncedAt: null,
+  });
   await db.put("entrants", {
     id: "e1",
     poolId: "pool-1",
@@ -101,78 +109,95 @@ async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
   );
 }
 
-describe("Pool onboarding wizard (post-setup UI requirement)", () => {
+/**
+ * 010-usability-signifiers(#7): 初めて開いたときのオンボーディングの
+ * モーダル(担当者 → 出欠 → 注意事項)は、プールの画面の上部に常に出す
+ * 段階の帯(① 点呼 → ② 注意事項の説明 → ③ 進行)に置き換えた。モーダルは
+ * 閉じると二度と出ず、どこまで終わったかが画面から分からなかったため。
+ */
+describe("Pool stage guide (010-usability-signifiers US1)", () => {
   beforeEach(async () => {
     await resetDb();
     await seedFreshPool();
   });
 
-  it("walks through staff assignment, attendance, and the notice in order after pool setup", async () => {
+  async function stageGuide() {
+    return (await screen.findByRole("region", {
+      name: "進行の段階",
+    })) as HTMLElement;
+  }
+
+  it("guides through roll call, briefing and progress in order", async () => {
     const user = userEvent.setup();
     render(<App />);
     await acknowledgeNotice(user);
 
-    const wizardHeading = await screen.findByText(/大会開始前の確認 \(1\/3\)/);
-    const wizard = wizardHeading.closest(".app-modal");
-    if (!wizard) throw new Error("wizard modal not found");
-
-    // Step 1: 進行担当者
+    // ① 点呼
+    let guide = await stageGuide();
     expect(
-      within(wizard).getByText("現在の担当者: 未設定"),
+      within(guide).getByRole("button", { name: /点呼/, current: "step" }),
     ).toBeInTheDocument();
-    await user.click(within(wizard).getByRole("button", { name: "次へ" }));
+    expect(within(guide).getByText(/未確認 2 人/)).toBeInTheDocument();
+    await user.click(within(guide).getByRole("button", { name: "点呼をする" }));
+    for (const name of ["Alice", "Bob"]) {
+      const group = await screen.findByRole("group", {
+        name: `${name} の出欠`,
+      });
+      await user.click(within(group).getByRole("button", { name: "出席" }));
+    }
 
-    // Step 2: 出欠確認
-    await screen.findByText(/大会開始前の確認 \(2\/3\)/);
-    expect(within(wizard).getByText("Alice")).toBeInTheDocument();
-    expect(within(wizard).getByText("Bob")).toBeInTheDocument();
-    await user.click(within(wizard).getByRole("button", { name: "次へ" }));
-
-    // Step 3: 注意事項
-    await screen.findByText(/大会開始前の確認 \(3\/3\)/);
+    // ② 注意事項の説明(進行ルールが表示される)
+    guide = await stageGuide();
     expect(
-      await within(wizard).findByText(/緊急連絡先: 080-1234-5678/),
+      await within(guide).findByRole("button", {
+        name: /注意事項の説明/,
+        current: "step",
+      }),
     ).toBeInTheDocument();
+    expect(
+      await within(guide).findByText(/緊急連絡先: 080-1234-5678/),
+    ).toBeInTheDocument();
+    await user.click(
+      within(guide).getByRole("button", { name: "説明しました" }),
+    );
 
-    await user.click(within(wizard).getByRole("button", { name: "完了" }));
-    expect(screen.queryByText(/大会開始前の確認/)).not.toBeInTheDocument();
-
-    const db = await getDb();
-    const pool = await db.get("pools", "pool-1");
-    expect(pool?.onboardingCompletedAt).not.toBeNull();
+    // ③ 進行
+    expect(
+      await within(guide).findByRole("button", {
+        name: /進行/,
+        current: "step",
+      }),
+    ).toBeInTheDocument();
+    const pool = await (await getDb()).get("pools", "pool-1");
+    expect(pool?.noticeExplainedAt).toEqual(expect.any(String));
   });
 
-  it("does not show the wizard again once completed, even after a reload", async () => {
+  it("can skip straight to progress", async () => {
     const user = userEvent.setup();
-    const { unmount } = render(<App />);
+    render(<App />);
     await acknowledgeNotice(user);
 
-    await screen.findByText(/大会開始前の確認 \(1\/3\)/);
-    await user.click(screen.getByRole("button", { name: "キャンセル" }));
+    const guide = await stageGuide();
+    await user.click(
+      within(guide).getByRole("button", { name: "とばして進行する" }),
+    );
 
-    unmount();
-    const user2 = userEvent.setup();
-    render(<App />);
-    await acknowledgeNotice(user2);
-    await screen.findByText(/Alice vs Bob/);
-
-    expect(screen.queryByText(/大会開始前の確認/)).not.toBeInTheDocument();
+    expect(
+      await within(guide).findByRole("button", {
+        name: /進行/,
+        current: "step",
+      }),
+    ).toBeInTheDocument();
+    const pool = await (await getDb()).get("pools", "pool-1");
+    expect(pool?.progressStartedAt).toEqual(expect.any(String));
   });
 
-  it("can be cancelled at any step without forcing completion", async () => {
+  it("no longer shows the onboarding modal", async () => {
     const user = userEvent.setup();
     render(<App />);
     await acknowledgeNotice(user);
 
-    await screen.findByText(/大会開始前の確認 \(1\/3\)/);
-    await user.click(screen.getByRole("button", { name: "キャンセル" }));
-
+    await stageGuide();
     expect(screen.queryByText(/大会開始前の確認/)).not.toBeInTheDocument();
-    // 基本画面(トーナメント表)が操作可能になっていること。
-    expect(await screen.findByText(/Alice vs Bob/)).toBeInTheDocument();
-
-    const db = await getDb();
-    const pool = await db.get("pools", "pool-1");
-    expect(pool?.onboardingCompletedAt).not.toBeNull();
   });
 });

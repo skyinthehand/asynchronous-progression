@@ -592,7 +592,7 @@ describe("Sync with results/status entered outside the app (start.gg)", () => {
     );
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByText(/進行ルールをまだ取得できていません/);
+    await screen.findByText(/進行ルールが設定されていません/);
     await user.click(
       screen.getByRole("button", { name: "内容を確認しました" }),
     );

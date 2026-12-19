@@ -18,6 +18,13 @@ export const SetupShareSchema = z.object({
   phaseName: z.string().min(1),
   /** 有効期限(ISO 8601)。共有の画面を開いた時刻+10分(spec FR-009)。 */
   expiresAt: z.string().datetime(),
+  /**
+   * 010-usability-signifiers: 進行ルールと、予選の最後の対戦の説明も渡す
+   * (任意。古い形の共有でも読めるようにする)。
+   */
+  rules: z.string().optional(),
+  winnersFinalMessage: z.string().optional(),
+  losersFinalMessage: z.string().optional(),
 });
 
 export type SetupShare = z.infer<typeof SetupShareSchema>;

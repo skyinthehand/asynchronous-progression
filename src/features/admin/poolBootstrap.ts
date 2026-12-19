@@ -26,5 +26,8 @@ export async function ensurePoolFromOption(
     onboardingCompletedAt: existing?.onboardingCompletedAt ?? null,
     tableNumbers: existing?.tableNumbers ?? [],
     pendingStationNumbers: existing?.pendingStationNumbers ?? [],
+    noticeExplainedAt: existing?.noticeExplainedAt ?? null,
+    progressStartedAt: existing?.progressStartedAt ?? null,
+    acknowledgedFinalMatchIds: existing?.acknowledgedFinalMatchIds ?? [],
   });
 }

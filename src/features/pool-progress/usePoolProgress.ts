@@ -6,6 +6,7 @@ import {
   computeIsLocked,
   recomputeIsLocked,
 } from "../../domain/rules/editLock.js";
+import { finalMatchSide } from "../../domain/rules/finalMatch.js";
 import {
   advanceWinner,
   reconcileAdvancement,
@@ -20,7 +21,10 @@ import { generateRoundRobinMatchCards } from "../../domain/rules/roundRobinGener
 import { isStreamLocked } from "../../domain/rules/streamLock.js";
 import { isTableOccupied } from "../../domain/rules/tableAssignment.js";
 import { createStartggClient } from "../../infra/startgg/client.js";
-import { addStaffAssignment } from "../../infra/storage/adminRepository.js";
+import {
+  addStaffAssignment,
+  getNotice,
+} from "../../infra/storage/adminRepository.js";
 import { getStartggConfig } from "../../infra/storage/adminRepository.js";
 import {
   getEntrantsByPool,
@@ -56,6 +60,12 @@ import type { MatchResultSubmission } from "./ScoreEntryForm.js";
  */
 const RELOAD_POLL_INTERVAL_MS = 5_000;
 
+export interface FinalMatchNotice {
+  matchCardId: string;
+  side: "WINNERS" | "LOSERS";
+  message: string;
+}
+
 interface UsePoolProgressResult {
   loading: boolean;
   poolId: string | null;
@@ -74,6 +84,16 @@ interface UsePoolProgressResult {
     result: MatchResultSubmission,
   ) => Promise<void>;
   completeOnboarding: () => Promise<void>;
+  /**
+   * 010-usability-signifiers(#2): 予選の最後の対戦を確定したときに出す案内
+   * (確認するまで null 以外)。
+   */
+  finalMatchNotice: FinalMatchNotice | null;
+  acknowledgeFinalMatchNotice: () => Promise<void>;
+  /** 010-usability-signifiers: 注意事項を選手に説明し終えたことを記録する。 */
+  markNoticeExplained: () => Promise<void>;
+  /** 010-usability-signifiers: 点呼・説明をとばして進行を始める。 */
+  startProgress: () => Promise<void>;
   /** 占有中の対戦台であれば何もせずfalseを返す(FR-014)。成功時はtrue。 */
   assignTable: (
     matchCardId: string,
@@ -163,6 +183,8 @@ export function usePoolProgress(): UsePoolProgressResult {
   const [entrants, setEntrants] = useState<Entrant[]>([]);
   const [matchCards, setMatchCards] = useState<MatchCard[]>([]);
   const [suggestionModalOpen, setSuggestionModalOpen] = useState(false);
+  const [finalMatchNotice, setFinalMatchNotice] =
+    useState<FinalMatchNotice | null>(null);
   // MatchCardList.tsxの強調表示と同じ計算を都度そのまま使う(専用のstateに
   // 保持しない。永続化された対戦カード一覧から常に導出可能なため)。
   const nextMatchSuggestions = computeNextMatchSuggestions(
@@ -398,9 +420,50 @@ export function usePoolProgress(): UsePoolProgressResult {
         entrants,
       );
       setSuggestionModalOpen(suggestions.length > 0);
+
+      // 010-usability-signifiers(#2): 新しく確定した対戦が予選の最後の対戦
+      // なら、管理画面で設定した説明をポップアップで出す(説明が空・確認済み
+      // なら出さない。結果の修正では出さない)。
+      const side =
+        target.status === "COMPLETED"
+          ? null
+          : finalMatchSide(updated, relocked);
+      if (
+        side &&
+        pool &&
+        !pool.acknowledgedFinalMatchIds.includes(updated.id)
+      ) {
+        const notice = await getNotice(pool.tournamentSlug);
+        const message =
+          side === "WINNERS"
+            ? (notice?.winnersFinalMessage ?? "")
+            : (notice?.losersFinalMessage ?? "");
+        if (message.trim() !== "") {
+          setFinalMatchNotice({ matchCardId: updated.id, side, message });
+        }
+      }
     },
     [matchCards, pool, isPreviewMode, entrants],
   );
+
+  const acknowledgeFinalMatchNotice = useCallback(async () => {
+    if (!finalMatchNotice || !pool) {
+      setFinalMatchNotice(null);
+      return;
+    }
+    const latest = (await getPool(pool.id)) ?? pool;
+    const updatedPool = await savePool({
+      ...latest,
+      acknowledgedFinalMatchIds: [
+        ...latest.acknowledgedFinalMatchIds.filter(
+          (id) => id !== finalMatchNotice.matchCardId,
+        ),
+        finalMatchNotice.matchCardId,
+      ],
+    });
+    setPool(updatedPool);
+    setFinalMatchNotice(null);
+  }, [finalMatchNotice, pool]);
 
   const assignTable = useCallback(
     async (matchCardId: string, tableNumber: string | null) => {
@@ -592,6 +655,26 @@ export function usePoolProgress(): UsePoolProgressResult {
     setPool(updatedPool);
   }, [pool]);
 
+  const updatePoolField = useCallback(
+    async (patch: Partial<Pool>) => {
+      if (!pool) return;
+      const latest = (await getPool(pool.id)) ?? pool;
+      const updatedPool = await savePool({ ...latest, ...patch });
+      setPool(updatedPool);
+    },
+    [pool],
+  );
+
+  const markNoticeExplained = useCallback(
+    () => updatePoolField({ noticeExplainedAt: new Date().toISOString() }),
+    [updatePoolField],
+  );
+
+  const startProgress = useCallback(
+    () => updatePoolField({ progressStartedAt: new Date().toISOString() }),
+    [updatePoolField],
+  );
+
   const startggClientAndSlug = useCallback(async () => {
     const config = await getStartggConfig();
     const tournamentSlug =
@@ -683,6 +766,10 @@ export function usePoolProgress(): UsePoolProgressResult {
     recordStaffAssignment,
     recordResult,
     completeOnboarding,
+    markNoticeExplained,
+    startProgress,
+    finalMatchNotice,
+    acknowledgeFinalMatchNotice,
     assignTable,
     addTable,
     suggestTableNumber,

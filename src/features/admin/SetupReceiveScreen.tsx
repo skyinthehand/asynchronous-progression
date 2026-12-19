@@ -3,6 +3,7 @@ import type { SetupShareParseResult } from "../../domain/rules/setupShare.js";
 import type { ManagedPoolOption } from "../../infra/startgg/operations.js";
 import { getStartggConfig } from "../../infra/storage/adminRepository.js";
 import { getPool } from "../../infra/storage/poolRepository.js";
+import { saveNoticeSettings } from "../notice/noticeSync.js";
 import { runSync } from "../sync/syncRunner.js";
 import { TournamentDrillDown } from "./TournamentDrillDown.js";
 import { completeInitialSetup } from "./completeInitialSetup.js";
@@ -116,6 +117,19 @@ export function SetupReceiveScreen({
 
   async function handlePoolSelected(option: ManagedPoolOption) {
     await completeInitialSetup(option, share.token);
+    // 010-usability-signifiers: 受け取った進行ルール・案内文も保存する
+    // (渡されなかった項目は今の値を保つ)。
+    if (
+      share.rules !== undefined ||
+      share.winnersFinalMessage !== undefined ||
+      share.losersFinalMessage !== undefined
+    ) {
+      await saveNoticeSettings(option.tournamentSlug, {
+        body: share.rules,
+        winnersFinalMessage: share.winnersFinalMessage,
+        losersFinalMessage: share.losersFinalMessage,
+      });
+    }
     onDone();
     // 通常の初期設定と同じく、選択直後に一度同期する。
     void runSync();

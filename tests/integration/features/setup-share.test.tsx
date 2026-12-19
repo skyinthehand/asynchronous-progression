@@ -7,6 +7,7 @@ import {
   buildSetupUrl,
   createSetupShare,
 } from "../../../src/domain/rules/setupShare.js";
+import { NoticeSchema } from "../../../src/domain/schemas/notice.js";
 import { StartggIntegrationConfigSchema } from "../../../src/domain/schemas/startggConfig.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
 
@@ -81,7 +82,7 @@ function setupHash(now = new Date()): string {
 }
 
 async function openShareModal(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByText(/進行ルールをまだ取得できていません/);
+  await screen.findByText(/進行ルールが設定されていません/);
   await user.click(screen.getByRole("button", { name: "内容を確認しました" }));
   await user.click(screen.getByRole("button", { name: "管理画面" }));
   await user.click(
@@ -244,7 +245,7 @@ describe("008-multi-device-setup: sharing the setup with other devices", () => {
 
     expect((await getConfig())?.poolId).toBe("pool-1");
     expect(
-      await screen.findByText(/進行ルールをまだ取得できていません/),
+      await screen.findByText(/進行ルールが設定されていません/),
     ).toBeInTheDocument();
   });
 
@@ -270,5 +271,84 @@ describe("008-multi-device-setup: sharing the setup with other devices", () => {
       await screen.findByText(/設定を読み取れませんでした/),
     ).toBeInTheDocument();
     expect(await getConfig()).toBeUndefined();
+  });
+});
+
+describe("010-usability-signifiers: sharing the progression rules and messages", () => {
+  beforeEach(async () => {
+    await resetDb();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("saves the shared rules and messages on the receiving device", async () => {
+    const share = createSetupShare(
+      StartggIntegrationConfigSchema.parse(savedConfig),
+      new Date(),
+      NoticeSchema.parse({
+        tournamentSlug: "smash-party-252",
+        body: "共有された進行ルール",
+        hasEmergencyContact: false,
+        lastSyncedAt: null,
+        winnersFinalMessage: "勝者側の案内",
+        losersFinalMessage: "敗者側の案内",
+      }),
+    );
+    if (!share) throw new Error("share not created");
+    const url = buildSetupUrl("http://localhost/", share);
+    window.history.replaceState(null, "", `/${url.slice(url.indexOf("#"))}`);
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "このプールを選択" }),
+    );
+
+    await waitFor(async () =>
+      expect(
+        await (await getDb()).get("notice", "smash-party-252"),
+      ).toMatchObject({
+        body: "共有された進行ルール",
+        winnersFinalMessage: "勝者側の案内",
+        losersFinalMessage: "敗者側の案内",
+      }),
+    );
+  });
+
+  it("offers only the link when the rules are too long for a QR code", async () => {
+    await seedConfigured();
+    await (await getDb()).put("notice", {
+      tournamentSlug: "smash-party-252",
+      body: "長い進行ルール。".repeat(200),
+      hasEmergencyContact: false,
+      lastSyncedAt: null,
+    });
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "内容を確認しました" }),
+    );
+    await user.click(screen.getByRole("button", { name: "管理画面" }));
+    await user.click(
+      await screen.findByRole("button", { name: "他の端末に設定を渡す" }),
+    );
+    const heading = await screen.findByRole("heading", {
+      name: "他の端末に設定を渡す",
+    });
+    const modal = heading.closest(".app-modal") as HTMLElement;
+
+    expect(
+      await within(modal).findByText(
+        /進行ルールが長いため QR コードに入りません/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(modal).queryByRole("img", {
+        name: "設定を受け取るためのQRコード",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(modal).getByRole("button", { name: "リンクをコピー" }),
+    ).toBeInTheDocument();
   });
 });

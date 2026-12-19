@@ -31,7 +31,7 @@ describe("Notice gate (User Story 1)", () => {
     render(<App />);
 
     expect(
-      await screen.findByText(/進行ルールをまだ取得できていません/),
+      await screen.findByText(/進行ルールが設定されていません/),
     ).toBeInTheDocument();
     expect(screen.queryByText("予選プール進行")).not.toBeInTheDocument();
 

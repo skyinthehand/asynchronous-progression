@@ -273,7 +273,9 @@ export function MatchCardEntry({
       className={[
         "match-card",
         `match-card-${variant}`,
-        isClickable ? "match-card-clickable" : "",
+        // 010-usability-signifiers(research #7): 押せるカードは枠+反応+
+        // カーソル、押せないカードは薄い枠で見た目から区別する。
+        isClickable ? "match-card-clickable" : "match-card-static",
         isNext ? "match-card-next" : "",
         card.status === "IN_PROGRESS" ? "match-card-in-progress" : "",
         card.status === "CALLED" ? "match-card-called" : "",
@@ -338,6 +340,18 @@ export function MatchCardEntry({
           {canEdit && (
             <span className="match-card-edit-icon" aria-hidden="true">
               ✏️
+            </span>
+          )}
+          {/* 010-usability-signifiers(research #7): 配信で進行していて
+              操作できないカードには、理由が分かる印を付ける。 */}
+          {!isClickable && isStreamLocked(card) && (
+            <span
+              className="match-card-reason"
+              role="img"
+              aria-label="配信台で進行中のため、このツールでは操作できません"
+              title="配信台で進行中のため、このツールでは操作できません"
+            >
+              📺
             </span>
           )}
           {isLockedForEdit && (

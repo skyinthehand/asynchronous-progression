@@ -1,14 +1,16 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Pool } from "../../domain/entities/pool.js";
 import { computeBlockedMatches } from "../../domain/rules/nextMatchSuggestion.js";
+import { poolStage } from "../../domain/rules/poolStage.js";
 import { findOccupyingMatchCard } from "../../domain/rules/tableAssignment.js";
 import { PrintPage } from "../print/PrintPage.js";
 import { DiscardedResultModal } from "./DiscardedResultModal.js";
+import { FinalMatchNoticeModal } from "./FinalMatchNoticeModal.js";
 import { MatchCardList } from "./MatchCardList.js";
 import { NextMatchGuideTab } from "./NextMatchGuideTab.js";
 import { NextMatchModal } from "./NextMatchModal.js";
 import { PlayersTab } from "./PlayersTab.js";
-import { PoolOnboardingWizard } from "./PoolOnboardingWizard.js";
+import { PoolStageGuide } from "./PoolStageGuide.js";
 import { StaffAssignmentPanel } from "./StaffAssignmentPanel.js";
 import { TableAdditionContext } from "./TableAdditionContext.js";
 import { usePoolProgress } from "./usePoolProgress.js";
@@ -59,7 +61,10 @@ export function PoolProgressScreen() {
     endAwayPeriod,
     recordStaffAssignment,
     recordResult,
-    completeOnboarding,
+    markNoticeExplained,
+    startProgress,
+    finalMatchNotice,
+    acknowledgeFinalMatchNotice,
     assignTable,
     addTable,
     suggestTableNumber,
@@ -77,13 +82,6 @@ export function PoolProgressScreen() {
   } = usePoolProgress();
   const [printing, setPrinting] = useState(false);
   const [tab, setTab] = useState<TabKey>("bracket");
-  const [showOnboarding, setShowOnboarding] = useState(false);
-
-  useEffect(() => {
-    if (pool && !pool.onboardingCompletedAt) {
-      setShowOnboarding(true);
-    }
-  }, [pool]);
 
   if (loading) {
     return <p>プール情報を読み込んでいます…</p>;
@@ -254,6 +252,22 @@ export function PoolProgressScreen() {
           }
         </p>
       )}
+
+      {/* 010-usability-signifiers(#7): 今の段階とやることを示す帯。初めて
+          開いたときのオンボーディングのモーダル(担当者 → 出欠 → 注意事項)を
+          置き換える(モーダルは閉じると二度と出ず、どこまで終わったかが画面から
+          分からなかったため)。 */}
+      <PoolStageGuide
+        stage={poolStage(pool, entrants, matchCards)}
+        unknownAttendanceCount={
+          entrants.filter((entrant) => entrant.attendance === "UNKNOWN").length
+        }
+        canCallNext={topSuggestion !== null}
+        onOpenRollCall={() => setTab("players")}
+        onOpenBracket={() => setTab("bracket")}
+        onNoticeExplained={() => void markNoticeExplained()}
+        onSkipToProgress={() => void startProgress()}
+      />
 
       <section aria-label="次の対戦" className="next-match-section no-print">
         {nextCard && topSuggestion ? (
@@ -435,16 +449,14 @@ export function PoolProgressScreen() {
         );
       })()}
 
-      {showOnboarding && pool && (
-        <PoolOnboardingWizard
-          pool={pool}
-          entrants={entrants}
-          onRecordStaffAssignment={recordStaffAssignment}
-          onRecordAttendance={recordAttendance}
-          onFinish={() => {
-            setShowOnboarding(false);
-            void completeOnboarding();
-          }}
+      {finalMatchNotice && (
+        <FinalMatchNoticeModal
+          notice={finalMatchNotice}
+          card={matchCards.find(
+            (card) => card.id === finalMatchNotice.matchCardId,
+          )}
+          entrantById={entrantById}
+          onAcknowledge={() => void acknowledgeFinalMatchNotice()}
         />
       )}
     </div>

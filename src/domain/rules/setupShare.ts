@@ -1,3 +1,4 @@
+import type { Notice } from "../schemas/notice.js";
 import { type SetupShare, SetupShareSchema } from "../schemas/setupShare.js";
 import type { StartggIntegrationConfig } from "../schemas/startggConfig.js";
 
@@ -18,6 +19,7 @@ const HASH_KEY = "setup";
 export function createSetupShare(
   config: StartggIntegrationConfig | null | undefined,
   now: Date,
+  notice?: Notice | null,
 ): SetupShare | null {
   if (
     !config?.syncToken ||
@@ -40,6 +42,14 @@ export function createSetupShare(
     phaseId: config.phaseId,
     phaseName: config.phaseName,
     expiresAt: new Date(now.getTime() + SETUP_SHARE_TTL_MS).toISOString(),
+    // 010-usability-signifiers: 進行ルールと、予選の最後の対戦の説明も渡す。
+    ...(notice
+      ? {
+          rules: notice.body,
+          winnersFinalMessage: notice.winnersFinalMessage,
+          losersFinalMessage: notice.losersFinalMessage,
+        }
+      : {}),
   });
 }
 
