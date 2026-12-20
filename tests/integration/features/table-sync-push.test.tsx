@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { openStateAndTable, selectMenu } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", async (importOriginal) => {
   const actual =
@@ -63,6 +64,7 @@ async function seedPool() {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers: ["1", "2"],
   });
   for (const [id, name] of [
@@ -77,7 +79,6 @@ async function seedPool() {
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -92,7 +93,7 @@ async function seedPool() {
     entrant2Id: "e2",
     winnerId: null,
     score: null,
-    status: "NOT_STARTED",
+    status: "CALLED",
     isLocked: false,
     editHistory: [],
     localOnly: false,
@@ -144,7 +145,7 @@ describe("Table assignment is pushed to start.gg (2026-10-19)", () => {
           entrant2Id: "e2",
           winnerId: null,
           score: null,
-          status: "NOT_STARTED",
+          status: "CALLED",
           isLocked: false,
           editHistory: [],
           localOnly: false,
@@ -175,6 +176,7 @@ describe("Table assignment is pushed to start.gg (2026-10-19)", () => {
       name: "WFの編集",
     });
     const modal = modalHeading.closest(".app-modal") as HTMLElement;
+    await openStateAndTable(user);
     const tableGroup = within(modal).getByRole("group", { name: "対戦台" });
     // 状態(進行中にする)には一切触れず、対戦台だけを設定する。
     await user.click(within(tableGroup).getByRole("button", { name: "卓 2" }));
@@ -182,14 +184,14 @@ describe("Table assignment is pushed to start.gg (2026-10-19)", () => {
     const db = await getDb();
     const beforeSync = await db.get("matchCards", "card-1");
     expect(beforeSync?.tableNumber).toBe("2");
-    expect(beforeSync?.status).toBe("NOT_STARTED");
+    expect(beforeSync?.status).toBe("CALLED");
     // 対戦台だけの変更でも、start.ggへの送信待ちキューに乗る(状態とは
     // 別の専用フラグ、2026-10-19)。
     expect(beforeSync?.tableLocalOnly).toBe(true);
     expect(beforeSync?.statusLocalOnly).toBe(false);
 
     await user.click(within(modal).getByRole("button", { name: "閉じる" }));
-    await user.click(await screen.findByRole("button", { name: "今すぐ同期" }));
+    await selectMenu(user, "今すぐ同期");
     await screen.findByText("同期しました");
 
     expect(operations.assignStationToSet).toHaveBeenCalledWith(

@@ -1,17 +1,26 @@
 # Contract: 画面の振る舞い
 
-## 段階の帯(`src/features/pool-progress/PoolStageGuide.tsx`、新規)
+## 進行画面(`PoolProgressScreen.tsx`、2026-12-20 作り直し)
 
-- プールの画面のタブの上に常に出す。「① 点呼 ② 注意事項の説明 ③ 進行」を並べ、今の段階を強調する。
-- 今の段階の「やること」と、その画面を開くボタンを1つ出す:
-  - 点呼: 「全員の出欠を付けてください(未確認 N 人)」/[点呼をする] → 選手タブ(出欠のボタン)を開く
-  - 説明: 「選手に注意事項を説明してください」/[注意事項を開く] → 進行ルールを表示し、下に
-    [説明しました](`Pool.noticeExplainedAt`を記録)
-  - 進行: 「空いている卓に対戦を呼びましょう」/[卓を選んで呼び出す] → 次戦候補を開く
-- 段階の名前はいつでも押せて、その段階の画面を開ける。点呼・説明の段階では「とばして進行する」も
-  出す(`Pool.progressStartedAt`を記録)。
-- 進行担当者の記録(今のオンボーディングの1枚目)は点呼の段階の画面の先頭に置く。
-  `PoolOnboardingWizard`のモーダルは出さない。
+画面の構成と決めた理由は [screen-design.md](../screen-design.md) を正とする。ここでは部品の対応だけを示す。
+
+| 部品 | 役割 |
+|---|---|
+| `ProgressHeader.tsx` | プール名・完了数・上部のボタン・メニュー。同期の状態は問題があるときだけ出す |
+| `RollCallList.tsx` | 点呼の段階。[全員出席にする]は未確認の選手だけを出席にする |
+| `NoticePage.tsx` | 説明の段階([説明しました]で`Pool.noticeExplainedAt`を記録)と、メニューからの読み返し |
+| `NextActionsPanel.tsx`・`nextActions.ts` | 今やること。先頭の1件だけを出し、残りは「ほか N 件」で開く |
+| `CallMatchModal.tsx` | まだ始まっていない対戦。どこから開いても同じ |
+| `MatchCardEditModal.tsx` | 呼び出し中・進行中・完了・対戦者未確定・不戦勝の対戦 |
+| `PlayersPage.tsx`・`TableStatusPage.tsx`・`FinalsGuidePage.tsx`・`PoolInfoPage.tsx` | 点呼・離席、台状況、本戦案内、プール情報・担当者 |
+
+- 段階の判定(`poolStage.ts`)は変えない。「とばして進行する」は無くした。`Pool.progressStartedAt`は、以前の版で
+  とばした記録を読むためだけに残す。
+- 今やることの順: 呼び出し(1件)→ 進行中にする → 結果入力。呼べる対戦に離席中の選手がいるときは
+  呼び出しを最後に回す。配信台の対戦は含めない。
+- 呼び出し・進行中にしたあとは、次の候補があれば続けて開く。
+- 「本戦案内」は、予選を終えた選手(`computePoolFinished`)がいるときだけ出す。
+- 次の対戦相手・卓の自動表示と、start.gg からの取得(`fetchNextMatch`、`Entrant.nextMatch`)は無くした。
 
 ## 結果入力(`ScoreEntryForm.tsx`、変更なし)
 
@@ -48,5 +57,6 @@
 
 ## ブラケット(`BracketBoard.tsx`・`MatchCardEntry.tsx`・`global.css`)
 
-- `ROW_HEIGHT`を 72 にし、カードを2段の小さな形にする(research #6)。
+- カードを2段の小さな形(高さ70px)にし、`ROW_HEIGHT`を 80 にする(research #6。先頭の対戦を囲む
+  点線が隣のカードに掛からないよう 72 から広げた)。
 - 押せないカードに理由の印(🔒・📺・⏳)を付け、押すと短い説明を出す(research #7)。

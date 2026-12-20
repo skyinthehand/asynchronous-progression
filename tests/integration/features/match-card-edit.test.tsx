@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { skipToResultEntry } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", () => ({
   fetchEventRules: vi.fn().mockRejectedValue(new Error("offline")),
@@ -60,6 +61,7 @@ async function seedPoolWithTwoRounds() {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
   });
   for (const [id, name] of [
     ["e1", "Alice"],
@@ -74,7 +76,6 @@ async function seedPoolWithTwoRounds() {
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -205,17 +206,15 @@ describe("Match result correction (User Story 6)", () => {
     const r2 = (await screen.findByText("R2-1")).closest("li");
     if (!r2) throw new Error("round 2 card not found");
     await user.click(r2);
+    await skipToResultEntry(user);
     await selectScore(user, document.body, "Alice", "1");
     await user.click(screen.getByRole("button", { name: "結果を確定" }));
 
     const r1 = (await screen.findByText("R1-1")).closest("li");
     if (!r1) throw new Error("round 1 card not found");
     // 後続対戦が進行済みのため修正できず、カード自体もタップ不可
-    // (role="button"を持たず、鉛筆アイコンも表示されない)になる。
+    // (role="button"を持たない)になる。
     expect(r1.getAttribute("role")).toBeNull();
-    expect(
-      within(r1).queryByText("✏️", { selector: ".match-card-edit-icon" }),
-    ).not.toBeInTheDocument();
     await user.click(r1);
     expect(
       screen.queryByRole("heading", { name: "R1-1の編集" }),

@@ -14,7 +14,7 @@ interface TableChipsProps {
   onSelect: (tableNumber: string | null) => void;
   /**
    * 占有中判定(進行中の対戦との対戦台の重複)を、このカードの状態に
-   * 関わらず常に適用する。次戦候補モーダル(NextMatchModal)のように、
+   * 関わらず常に適用する。次戦候補モーダル(CallMatchModal)のように、
    * 選択と同時に進行中へ変更する場合に使う。
    */
   enforceOccupancy?: boolean;

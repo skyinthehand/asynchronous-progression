@@ -48,7 +48,6 @@ async function seedConfig() {
     attendanceRecordedAt: null,
     poolFinished: false,
     seed: null,
-    nextMatch: null,
     awayPeriods: [],
   });
   await db.put("entrants", {
@@ -59,7 +58,6 @@ async function seedConfig() {
     attendanceRecordedAt: null,
     poolFinished: false,
     seed: null,
-    nextMatch: null,
     awayPeriods: [],
   });
 }
@@ -108,6 +106,7 @@ describe("Print page (User Story 7)", () => {
       tournamentName: "IMPACT MAJOR #4",
       eventName: "Ultimate Singles",
       onboardingCompletedAt: new Date().toISOString(),
+      progressStartedAt: new Date().toISOString(),
     });
     await db.put("matchCards", {
       id: "card-1",
@@ -153,6 +152,7 @@ describe("Print page (User Story 7)", () => {
       tournamentName: "IMPACT MAJOR #4",
       eventName: "Ultimate Singles",
       onboardingCompletedAt: new Date().toISOString(),
+      progressStartedAt: new Date().toISOString(),
     });
     await db.put("matchCards", {
       id: "card-1",
@@ -195,6 +195,7 @@ describe("Print page (User Story 7)", () => {
       tournamentName: "IMPACT MAJOR #4",
       eventName: "Ultimate Singles",
       onboardingCompletedAt: new Date().toISOString(),
+      progressStartedAt: new Date().toISOString(),
     });
 
     await renderPrintPage();
@@ -220,6 +221,7 @@ describe("Print page (User Story 7)", () => {
       tournamentName: "IMPACT MAJOR #4",
       eventName: "Ultimate Singles",
       onboardingCompletedAt: new Date().toISOString(),
+      progressStartedAt: new Date().toISOString(),
     });
     await db.put("matchCards", {
       id: "card-1",
@@ -265,6 +267,7 @@ describe("Print page (User Story 7)", () => {
       tournamentName: "IMPACT MAJOR #4",
       eventName: "Ultimate Singles",
       onboardingCompletedAt: new Date().toISOString(),
+      progressStartedAt: new Date().toISOString(),
     });
     await db.put("matchCards", {
       id: "card-1",
@@ -316,12 +319,14 @@ describe("Print page (User Story 7)", () => {
       tournamentName: "IMPACT MAJOR #4",
       eventName: "Ultimate Singles",
       onboardingCompletedAt: new Date().toISOString(),
+      progressStartedAt: new Date().toISOString(),
     });
 
     const user = userEvent.setup();
     render(<App />);
     await acknowledgeNotice(user);
 
+    await user.click(await screen.findByRole("button", { name: "メニュー" }));
     const printButton = await screen.findByRole("button", {
       name: "印刷用ページ",
     });

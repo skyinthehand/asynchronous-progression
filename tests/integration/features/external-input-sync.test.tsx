@@ -29,7 +29,6 @@ vi.mock("../../../src/infra/startgg/operations.js", async (importOriginal) => {
     resetSet: vi.fn().mockResolvedValue(undefined),
     assignStationToSet: vi.fn().mockResolvedValue(undefined),
     fetchStations: vi.fn().mockResolvedValue([]),
-    fetchNextMatch: vi.fn(),
   };
 });
 
@@ -85,7 +84,6 @@ function makeEntrant(id: string, name: string): Entrant {
     attendanceRecordedAt: null,
     poolFinished: false,
     seed: null,
-    nextMatch: null,
     awayPeriods: [],
   };
 }
@@ -117,6 +115,7 @@ async function seed(cards: MatchCard[], entrants: Entrant[] = ENTRANTS) {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers: ["1"],
   });
   for (const entrant of entrants) {
@@ -149,11 +148,6 @@ describe("Sync with results/status entered outside the app (start.gg)", () => {
       .mockReset()
       .mockResolvedValue(undefined);
     vi.mocked(operations.resetSet).mockReset().mockResolvedValue(undefined);
-    vi.mocked(operations.fetchNextMatch).mockReset().mockResolvedValue({
-      opponentName: null,
-      tableNumber: null,
-      confirmed: false,
-    });
   });
 
   it("switches a card stuck in local IN_PROGRESS to COMPLETED once the result is entered on start.gg (reported bug at Smash Party: LR1/LR2 never left 進行中)", async () => {
@@ -524,38 +518,6 @@ describe("Sync with results/status entered outside the app (start.gg)", () => {
     );
     await runSync();
     expect((await db.get("matchCards", "s1"))?.isLocked).toBe(false);
-  });
-
-  it("keeps refetching the next match until the opponent is decided on start.gg", async () => {
-    const finished = makeCard({
-      id: "s1",
-      status: "COMPLETED",
-      winnerId: "e1",
-    });
-    await seed(
-      [finished],
-      [
-        {
-          ...makeEntrant("e1", "Alice"),
-          poolFinished: true,
-          nextMatch: { opponentName: null, tableNumber: null, confirmed: true },
-        },
-        makeEntrant("e2", "Bob"),
-      ],
-    );
-    vi.mocked(operations.fetchPoolDetail).mockResolvedValue(
-      remoteDetail([finished]),
-    );
-    vi.mocked(operations.fetchNextMatch).mockResolvedValue({
-      opponentName: "Carol",
-      tableNumber: null,
-      confirmed: true,
-    });
-
-    await runSync();
-
-    const entrant = await (await getDb()).get("entrants", "e1");
-    expect(entrant?.nextMatch?.opponentName).toBe("Carol");
   });
 
   it("removes entrants that were removed from the pool on start.gg", async () => {

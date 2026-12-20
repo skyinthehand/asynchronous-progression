@@ -612,7 +612,6 @@ export async function fetchPoolDetail(
           attendance: "UNKNOWN",
           attendanceRecordedAt: null,
           poolFinished: false,
-          nextMatch: null,
           awayPeriods: [],
           seed: seedByEntrantId.get(slot.entrant.id) ?? null,
         });
@@ -678,74 +677,6 @@ export async function fetchPoolDetail(
     bracketType,
     matchCards: resolvePreviewBracketGaps(matchCards),
     entrants: Array.from(entrantById.values()),
-  };
-}
-
-// --- Q3: next-phase placement for a finished entrant ---
-
-const EntrantNextSetSchema = z.object({
-  entrant: z
-    .object({
-      paginatedSets: z
-        .object({
-          nodes: z.array(
-            z.object({
-              station: z
-                .object({ number: z.union([z.string(), z.number()]) })
-                .nullable(),
-              slots: z.array(SetSlotSchema),
-            }),
-          ),
-        })
-        .nullable(),
-    })
-    .nullable(),
-});
-
-const NEXT_MATCH_QUERY = /* GraphQL */ `
-  query NextMatch($entrantId: ID!) {
-    entrant(id: $entrantId) {
-      paginatedSets(page: 1, perPage: 1, filters: { state: [1, 2] }) {
-        nodes {
-          station {
-            number
-          }
-          slots {
-            entrant {
-              id
-              name
-            }
-          }
-        }
-      }
-    }
-  }
-`;
-
-export interface NextMatchResult {
-  opponentName: string | null;
-  tableNumber: string | null;
-  confirmed: boolean;
-}
-
-/** Q3: 予選終了選手の次戦(後続フェーズ配置)情報の取得 */
-export async function fetchNextMatch(
-  client: GraphQLClient,
-  entrantId: string,
-): Promise<NextMatchResult> {
-  const raw = await client.request(NEXT_MATCH_QUERY, { entrantId });
-  const parsed = EntrantNextSetSchema.parse(raw);
-  const nextSet = parsed.entrant?.paginatedSets?.nodes[0];
-  if (!nextSet) {
-    return { opponentName: null, tableNumber: null, confirmed: false };
-  }
-  const opponent = nextSet.slots
-    .map((slot) => slot.entrant)
-    .find((entrant) => entrant && entrant.id !== entrantId);
-  return {
-    opponentName: opponent?.name ?? null,
-    tableNumber: nextSet.station ? String(nextSet.station.number) : null,
-    confirmed: true,
   };
 }
 

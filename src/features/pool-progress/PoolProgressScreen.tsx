@@ -1,55 +1,65 @@
 import { useState } from "react";
-import type { Pool } from "../../domain/entities/pool.js";
+import type { MatchCard } from "../../domain/entities/matchCard.js";
+import { computeNextActions } from "../../domain/rules/nextActions.js";
 import { computeBlockedMatches } from "../../domain/rules/nextMatchSuggestion.js";
-import { poolStage } from "../../domain/rules/poolStage.js";
-import { findOccupyingMatchCard } from "../../domain/rules/tableAssignment.js";
+import { computePoolFinished } from "../../domain/rules/poolFinished.js";
+import { type PoolStage, poolStage } from "../../domain/rules/poolStage.js";
+import { isStreamLocked } from "../../domain/rules/streamLock.js";
+import { isTableOccupied } from "../../domain/rules/tableAssignment.js";
+import { useNotice } from "../notice/useNotice.js";
 import { PrintPage } from "../print/PrintPage.js";
+import { CallMatchModal } from "./CallMatchModal.js";
 import { DiscardedResultModal } from "./DiscardedResultModal.js";
 import { FinalMatchNoticeModal } from "./FinalMatchNoticeModal.js";
+import { FinalsGuidePage } from "./FinalsGuidePage.js";
+import { MatchCardEditModal } from "./MatchCardEditModal.js";
 import { MatchCardList } from "./MatchCardList.js";
-import { NextMatchGuideTab } from "./NextMatchGuideTab.js";
-import { NextMatchModal } from "./NextMatchModal.js";
-import { PlayersTab } from "./PlayersTab.js";
-import { PoolStageGuide } from "./PoolStageGuide.js";
-import { StaffAssignmentPanel } from "./StaffAssignmentPanel.js";
+import { NextActionsPanel } from "./NextActionsPanel.js";
+import { NoticePage } from "./NoticePage.js";
+import { PlayersPage } from "./PlayersPage.js";
+import { PoolInfoPage } from "./PoolInfoPage.js";
+import { type HeaderMenuItem, ProgressHeader } from "./ProgressHeader.js";
+import { RollCallList } from "./RollCallList.js";
+import type { MatchResultSubmission } from "./ScoreEntryForm.js";
 import { TableAdditionContext } from "./TableAdditionContext.js";
+import { TableStatusPage } from "./TableStatusPage.js";
 import { usePoolProgress } from "./usePoolProgress.js";
 
-type TabKey = "bracket" | "players" | "guide";
+/** 段階の画面とは別に、上部のボタンやメニューから開く画面。 */
+type PageKey = "PLAYERS" | "TABLES" | "GUIDE" | "NOTICE" | "INFO";
 
-const BRACKET_TYPE_LABEL: Record<Pool["bracketType"], string> = {
-  SINGLE_ELIMINATION: "シングルエリミ",
-  DOUBLE_ELIMINATION: "ダブルエリミ",
-  ROUND_ROBIN: "総当り",
-  OTHER: "その他",
+const PAGE_TITLE: Record<PageKey, string> = {
+  PLAYERS: "点呼・離席",
+  TABLES: "台状況",
+  GUIDE: "本戦案内",
+  NOTICE: "注意事項・進行ルール",
+  INFO: "プール情報・担当者",
 };
 
-/**
- * 画面ヘッダーに「トーナメント名 - イベント名 - フェーズ名 - プール名」を
- * 表示する。いずれかが未取得(null)の場合はその部分を省く(古いレコード
- * 等でtournamentName/eventName/phaseNameが空のことがあるため)。
- */
-function poolHeading(pool: Pool | null, poolId: string): string {
-  if (!pool) return poolId;
-  return [
-    pool.tournamentName,
-    pool.eventName,
-    pool.phaseName,
-    pool.displayIdentifier,
-  ]
-    .filter((part): part is string => Boolean(part))
-    .join(" - ");
+const STAGE_LABEL: Record<PoolStage, string> = {
+  ROLL_CALL: "点呼",
+  BRIEFING: "注意事項の説明",
+  PROGRESS: "進行",
+};
+
+/** start.ggのプール名は「1」「A1」のような短い名前のため「Pool」を付ける。 */
+function poolTitle(displayIdentifier: string): string {
+  return /pool|プール/i.test(displayIdentifier)
+    ? displayIdentifier
+    : `Pool ${displayIdentifier}`;
+}
+
+interface PoolProgressScreenProps {
+  onOpenAdmin: () => void;
 }
 
 /**
- * US2/US7: 予選プール進行のオフライン入力・保持と印刷ページ切り替え。
- * デザイン刷新(2026-10-09): モックアップに合わせ、プール統計(クラス/
- * 形式/空き卓/進行/担当者)+常時表示の「次の対戦」+卓の状況+タブ
- * (ブラケット/選手/次戦案内)の構成に作り直した。従来の「進行担当者/
- * 出欠確認/離席記録/選手一覧」の個別モーダルは、統計グリッド(進行担当者)
- * と「選手」タブ(出欠・離席・選手一覧を統合)に置き換えて廃止した。
+ * プールの進行画面。010-usability-signifiers(screen-design.md)で、今の段階
+ * (点呼 → 注意事項の説明 → 進行)で使うものだけを出す形にした。進行中は
+ * 「今やること」を1件とブラケットだけを出し、ほかは上部のボタンとメニューから
+ * 別の画面として開く。
  */
-export function PoolProgressScreen() {
+export function PoolProgressScreen({ onOpenAdmin }: PoolProgressScreenProps) {
   const {
     loading,
     poolId,
@@ -57,12 +67,12 @@ export function PoolProgressScreen() {
     entrants,
     matchCards,
     recordAttendance,
+    recordAllPresent,
     startAwayPeriod,
     endAwayPeriod,
     recordStaffAssignment,
     recordResult,
     markNoticeExplained,
-    startProgress,
     finalMatchNotice,
     acknowledgeFinalMatchNotice,
     assignTable,
@@ -72,7 +82,7 @@ export function PoolProgressScreen() {
     nextMatchSuggestions,
     suggestionModalOpen,
     openSuggestionModal,
-    callSuggestedMatch,
+    callMatch,
     dismissSuggestion,
     setInProgress,
     setNotStarted,
@@ -80,8 +90,10 @@ export function PoolProgressScreen() {
     acknowledgeDiscardedResults,
     isPreviewMode,
   } = usePoolProgress();
+  const { notice } = useNotice();
   const [printing, setPrinting] = useState(false);
-  const [tab, setTab] = useState<TabKey>("bracket");
+  const [page, setPage] = useState<PageKey | null>(null);
+  const [openCardId, setOpenCardId] = useState<string | null>(null);
 
   if (loading) {
     return <p>プール情報を読み込んでいます…</p>;
@@ -89,29 +101,34 @@ export function PoolProgressScreen() {
 
   if (!poolId) {
     return (
-      <div className="pool-not-configured">
-        <h2>対象プールが未設定です</h2>
-        <p className="note">
-          この端末で進行するプールを、管理画面から設定してください。
-        </p>
-        <ol>
-          <li>画面右上の「管理画面」ボタンを押す</li>
-          <li>
-            「01 初期化」で start.gg の Personal Access Token を入力し、
-            「次へ」を押す
-          </li>
-          <li>
-            「大会一覧を取得」(または大会スラッグを直接入力)で対象の大会を
-            選び、「選択」を押す
-          </li>
-          <li>種目・フェーズを選び、「選択」を押す</li>
-          <li>この端末で担当するプールを1つ選び、「このプールを選択」を押す</li>
-        </ol>
-        <p className="note">
-          選択が完了すると自動的に同期が始まり、この画面に進行表が
-          表示されます。
-        </p>
-      </div>
+      <>
+        <ProgressHeader title="予選プール進行" onOpenAdmin={onOpenAdmin} />
+        <div className="pool-not-configured">
+          <h2>対象プールが未設定です</h2>
+          <p className="note">
+            この端末で進行するプールを、管理画面から設定してください。
+          </p>
+          <ol>
+            <li>画面右上の「管理画面」ボタンを押す</li>
+            <li>
+              「01 初期化」で start.gg の Personal Access Token を入力し、
+              「次へ」を押す
+            </li>
+            <li>
+              「大会一覧を取得」(または大会スラッグを直接入力)で対象の大会を
+              選び、「選択」を押す
+            </li>
+            <li>種目・フェーズを選び、「選択」を押す</li>
+            <li>
+              この端末で担当するプールを1つ選び、「このプールを選択」を押す
+            </li>
+          </ol>
+          <p className="note">
+            選択が完了すると自動的に同期が始まり、この画面に進行表が
+            表示されます。
+          </p>
+        </div>
+      </>
     );
   }
 
@@ -122,10 +139,13 @@ export function PoolProgressScreen() {
   // 全体をブロックする。
   if (pool?.bracketType === "ROUND_ROBIN") {
     return (
-      <p role="alert">
-        総当り形式のプールは現在非対応です。動作確認が整い次第、後日
-        対応予定です。管理画面から別のプールを選択してください。
-      </p>
+      <>
+        <ProgressHeader title="予選プール進行" onOpenAdmin={onOpenAdmin} />
+        <p role="alert">
+          総当り形式のプールは現在非対応です。動作確認が整い次第、後日
+          対応予定です。管理画面から別のプールを選択してください。
+        </p>
+      </>
     );
   }
 
@@ -141,324 +161,292 @@ export function PoolProgressScreen() {
   }
 
   const entrantById = new Map(entrants.map((entrant) => [entrant.id, entrant]));
+  const cardById = new Map(matchCards.map((card) => [card.id, card]));
   const tableNumbers = pool?.tableNumbers ?? [];
-  const busyTableNumbers = new Set(
-    tableNumbers.filter((n) => findOccupyingMatchCard(n, matchCards) !== null),
-  );
-  const freeCount = tableNumbers.length - busyTableNumbers.size;
-  const doneCount = matchCards.filter(
-    (card) => card.status === "COMPLETED",
-  ).length;
-  const progressPct =
-    matchCards.length > 0
-      ? Math.round((doneCount / matchCards.length) * 100)
-      : 0;
-
-  const topSuggestion = nextMatchSuggestions[0] ?? null;
-  const nextCard = topSuggestion
-    ? (matchCards.find((card) => card.id === topSuggestion.matchCardId) ?? null)
-    : null;
+  const pendingNumbers = pool?.pendingStationNumbers ?? [];
+  const nextCard =
+    cardById.get(nextMatchSuggestions[0]?.matchCardId ?? "") ?? null;
   const nextCardIds = new Set(nextMatchSuggestions.map((s) => s.matchCardId));
-  // 出欠/離席により次戦候補から外れている「保留」の対戦(MatchCardList.tsx
-  // のブラケットカード強調表示と同じ計算を再利用)。
+  // 出欠/離席により次戦候補から外れている「保留」の対戦。
   const blockedMatches = computeBlockedMatches(
     matchCards,
     entrants,
     nextCardIds,
   );
+  const nextActions = isPreviewMode
+    ? []
+    : computeNextActions(matchCards, nextMatchSuggestions, entrants);
 
-  const TABS: { key: TabKey; label: string; count: number }[] = [
-    { key: "bracket", label: "ブラケット", count: matchCards.length },
-    { key: "players", label: "選手", count: entrants.length },
-    {
-      key: "guide",
-      label: "次戦案内",
-      count: entrants.filter((e) => e.poolFinished).length,
-    },
+  const stage = poolStage(pool, entrants, matchCards);
+  const hasFinishedEntrant = entrants.some((entrant) =>
+    computePoolFinished(entrant.id, matchCards),
+  );
+
+  const menuItems: HeaderMenuItem[] = [
+    ...(stage === "BRIEFING"
+      ? [{ label: PAGE_TITLE.PLAYERS, onSelect: () => setPage("PLAYERS") }]
+      : []),
+    ...(stage !== "BRIEFING"
+      ? [{ label: PAGE_TITLE.NOTICE, onSelect: () => setPage("NOTICE") }]
+      : []),
+    { label: PAGE_TITLE.INFO, onSelect: () => setPage("INFO") },
   ];
 
+  // 開いている対戦のモーダル。まだ始まっていない対戦は呼び出し、それ以外は
+  // 編集を出す。ブラケット・台状況から開いた対戦が無いときは、次戦候補の
+  // 先頭を出す(結果の確定後・呼び出したあとの自動表示)。
+  const activeCard: MatchCard | null =
+    isPreviewMode || finalMatchNotice
+      ? null
+      : openCardId
+        ? (cardById.get(openCardId) ?? null)
+        : suggestionModalOpen
+          ? nextCard
+          : null;
+  const canCall =
+    activeCard !== null &&
+    activeCard.status === "NOT_STARTED" &&
+    activeCard.entrant1Id !== null &&
+    activeCard.entrant2Id !== null;
+
+  function closeMatchModal() {
+    setOpenCardId(null);
+    dismissSuggestion();
+  }
+
+  function submitResult(matchCardId: string, result: MatchResultSubmission) {
+    closeMatchModal();
+    void recordResult(matchCardId, result);
+  }
+
+  function call(
+    matchCardId: string,
+    tableNumber: string | null,
+    status: "CALLED" | "IN_PROGRESS",
+  ) {
+    closeMatchModal();
+    void callMatch(matchCardId, tableNumber, status);
+  }
+
   return (
-    <div
-      className={[
-        "pool-progress-screen",
-        isPreviewMode ? "pool-progress-screen--preview" : "",
-      ]
-        .filter(Boolean)
-        .join(" ")}
+    // 007-add-station-from-picker: 対戦の編集画面から対戦台を追加できる
+    // ようにする(呼び出しのモーダルでは追加の操作は出さない)。
+    <TableAdditionContext.Provider
+      value={{ addTable, suggestTableNumber, pendingNumbers, overrideStream }}
     >
-      <nav aria-label="パンくず" className="label pool-breadcrumb no-print">
-        <span>{pool?.tournamentName ?? "[大会名]"}</span>
-        <span>/</span>
-        <span>{pool?.eventName ?? "[種目名]"}</span>
-        <span>/</span>
-        <span>Pools</span>
-      </nav>
-      <div className="pool-title-row">
-        <h2 className="pool-title">{poolHeading(pool, poolId)}</h2>
-        <dl className="pool-stat-grid">
-          <div>
-            <dt className="label">クラス</dt>
-            <dd>{pool?.className ?? "—"}</dd>
-          </div>
-          <div>
-            <dt className="label">形式</dt>
-            <dd>{pool ? BRACKET_TYPE_LABEL[pool.bracketType] : "—"}</dd>
-          </div>
-          <div>
-            <dt className="label">空き卓</dt>
-            <dd>
-              <span className="mono pool-stat-big">
-                {tableNumbers.length > 0 ? freeCount : "—"}
-              </span>
-              {tableNumbers.length > 0 && (
-                <span className="mono pool-stat-sub">
-                  {" "}
-                  / {tableNumbers.length}
-                </span>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt className="label">進行</dt>
-            <dd>
-              <span className="mono pool-stat-big">{doneCount}</span>
-              <span className="mono pool-stat-sub">
-                {" "}
-                / {matchCards.length} 完了
-              </span>
-              <div className="pool-progress-bar">
-                <div style={{ width: `${progressPct}%` }} />
-              </div>
-            </dd>
-          </div>
-          <div className="pool-stat-staff no-print">
-            <dt className="label" id="staff-label">
-              進行担当者
-            </dt>
-            <dd>
-              <StaffAssignmentPanel
-                pool={pool}
-                onRecordStaffAssignment={recordStaffAssignment}
-              />
-            </dd>
-          </div>
-        </dl>
-      </div>
-
-      {isPreviewMode && (
-        <p className="pool-progress-preview-banner no-print">
-          {
-            "start.gg側でこのプールのブラケットがまだ開始されていません。start.ggの管理画面で「Start Bracket」を押してから、管理画面の「データを再取得」を押してください。それまで結果入力・対戦台設定・進行中への変更はできません。"
-          }
-        </p>
-      )}
-
-      {/* 010-usability-signifiers(#7): 今の段階とやることを示す帯。初めて
-          開いたときのオンボーディングのモーダル(担当者 → 出欠 → 注意事項)を
-          置き換える(モーダルは閉じると二度と出ず、どこまで終わったかが画面から
-          分からなかったため)。 */}
-      <PoolStageGuide
-        stage={poolStage(pool, entrants, matchCards)}
-        unknownAttendanceCount={
-          entrants.filter((entrant) => entrant.attendance === "UNKNOWN").length
+      <ProgressHeader
+        title={poolTitle(pool?.displayIdentifier ?? poolId)}
+        progressText={
+          stage === "PROGRESS"
+            ? `${matchCards.filter((card) => card.status === "COMPLETED").length} / ${matchCards.length} 完了`
+            : null
         }
-        canCallNext={topSuggestion !== null}
-        onOpenRollCall={() => setTab("players")}
-        onOpenBracket={() => setTab("bracket")}
-        onNoticeExplained={() => void markNoticeExplained()}
-        onSkipToProgress={() => void startProgress()}
-      />
-
-      <section aria-label="次の対戦" className="next-match-section no-print">
-        {nextCard && topSuggestion ? (
-          <div className="next-card">
-            <div className="next-card-head">
-              <span className="label next-card-kicker">NEXT · 次の対戦</span>
-              <span className="mono next-card-id">
-                Set {nextCard.identifier}
-              </span>
-            </div>
-            <div className="next-card-body">
-              <span className="next-card-entrants">
-                {entrantById.get(nextCard.entrant1Id ?? "")?.name ?? "BYE"}
-                <span className="next-card-vs">vs</span>
-                {entrantById.get(nextCard.entrant2Id ?? "")?.name ?? "BYE"}
-              </span>
-            </div>
-            <div className="next-card-actions">
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={openSuggestionModal}
-                disabled={isPreviewMode}
-              >
-                卓を選んで呼び出す
+        menuItems={menuItems}
+        onOpenAdmin={onOpenAdmin}
+      >
+        {stage === "PROGRESS" && (
+          <>
+            {/* 途中から出るボタンなので、ほかのボタンが動かないよう一番左に
+                置く(ボタンの列は右寄せ)。 */}
+            {hasFinishedEntrant && (
+              <button type="button" onClick={() => setPage("GUIDE")}>
+                {PAGE_TITLE.GUIDE}
               </button>
-            </div>
-          </div>
-        ) : (
-          <p className="next-card-empty">
-            今すぐ開始できる対戦はありません。進行中の対戦の結果を待っています。
+            )}
+            <button type="button" onClick={() => setPage("PLAYERS")}>
+              {PAGE_TITLE.PLAYERS}
+            </button>
+            <button type="button" onClick={() => setPage("TABLES")}>
+              {PAGE_TITLE.TABLES}
+            </button>
+          </>
+        )}
+      </ProgressHeader>
+
+      <div
+        className={[
+          "pool-progress-screen",
+          isPreviewMode ? "pool-progress-screen--preview" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
+        {isPreviewMode && (
+          <p className="pool-progress-preview-banner no-print">
+            {
+              "start.gg側でこのプールのブラケットがまだ開始されていません。start.ggの管理画面で「Start Bracket」を押してから、管理画面の「データを再取得」を押してください。それまで結果入力・対戦台設定・進行中への変更はできません。"
+            }
           </p>
         )}
 
-        {tableNumbers.length > 0 && (
-          <div className="table-strip">
-            <div className="label table-strip-label">卓の状況</div>
-            <div className="table-strip-grid">
-              {tableNumbers.map((n) => {
-                const occupying = findOccupyingMatchCard(n, matchCards);
-                const p1 = occupying
-                  ? (entrantById.get(occupying.entrant1Id ?? "")?.name ?? "BYE")
-                  : null;
-                const p2 = occupying
-                  ? (entrantById.get(occupying.entrant2Id ?? "")?.name ?? "BYE")
-                  : null;
-                return (
-                  <button
-                    key={n}
-                    type="button"
-                    className={occupying ? "tcell" : "tcell free"}
-                    disabled={!occupying && !topSuggestion}
-                    onClick={
-                      occupying ? undefined : () => openSuggestionModal()
-                    }
-                  >
-                    <span className="mono">卓 {n}</span>
-                    <span className="table-strip-sub">
-                      {occupying
-                        ? `${occupying.status === "CALLED" ? "呼び出し中 · " : ""}${occupying.identifier} · ${p1} vs ${p2}`
-                        : topSuggestion
-                          ? `空き · ${nextCard?.identifier ?? ""} を呼び出す`
-                          : "空き"}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+        {page && (
+          <div className="page-head no-print">
+            <button type="button" onClick={() => setPage(null)}>
+              {STAGE_LABEL[stage]}に戻る
+            </button>
+            <h2>{PAGE_TITLE[page]}</h2>
           </div>
         )}
 
-        {blockedMatches.map((blocked) => {
-          const card = matchCards.find((c) => c.id === blocked.matchCardId);
-          return (
-            <p className="blocked-match-note" key={blocked.matchCardId}>
-              <span className="chip red">保留</span>
-              <span>
-                <strong>{card?.identifier}</strong> は {blocked.reason}{" "}
-                のため開始できません
-              </span>
-            </p>
-          );
-        })}
-      </section>
-
-      <div className="tabs-row no-print">
-        <div role="tablist" aria-label="表示切替" className="tabs">
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.key}
-              className={tab === t.key ? "tab on" : "tab"}
-              onClick={() => setTab(t.key)}
-            >
-              {t.label}
-              <span className="count">{t.count}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {tab === "bracket" && (
-        // 007-add-station-from-picker: 対戦カードの編集画面から対戦台を
-        // 追加できるようにする(次戦候補モーダルには提供しない)。
-        <TableAdditionContext.Provider
-          value={{
-            addTable,
-            suggestTableNumber,
-            pendingNumbers: pool?.pendingStationNumbers ?? [],
-            overrideStream,
-          }}
-        >
-          <MatchCardList
-            pool={pool}
-            matchCards={matchCards}
+        {page === null && stage === "ROLL_CALL" && (
+          <RollCallList
             entrants={entrants}
-            onRecordResult={recordResult}
-            onAssignTable={assignTable}
-            onSetInProgress={setInProgress}
-            onSetNotStarted={setNotStarted}
-            onSetCalled={setCalled}
-            readOnly={isPreviewMode}
+            onRecordAttendance={recordAttendance}
+            onRecordAllPresent={() => void recordAllPresent()}
           />
-        </TableAdditionContext.Provider>
-      )}
-      {tab === "players" && (
-        <PlayersTab
-          entrants={entrants}
-          matchCards={matchCards}
-          nextCardIds={nextCardIds}
-          onRecordAttendance={recordAttendance}
-          onStartAwayPeriod={startAwayPeriod}
-          onEndAwayPeriod={endAwayPeriod}
-        />
-      )}
-      {tab === "guide" && <NextMatchGuideTab entrants={entrants} />}
+        )}
+        {page === null && stage === "BRIEFING" && (
+          <NoticePage
+            notice={notice}
+            onExplained={() => void markNoticeExplained()}
+          />
+        )}
+        {page === "NOTICE" && <NoticePage notice={notice} />}
+        {page === "PLAYERS" && (
+          <PlayersPage
+            entrants={entrants}
+            matchCards={matchCards}
+            nextCardIds={nextCardIds}
+            onRecordAttendance={recordAttendance}
+            onStartAwayPeriod={startAwayPeriod}
+            onEndAwayPeriod={endAwayPeriod}
+          />
+        )}
+        {page === "TABLES" && (
+          <TableStatusPage
+            tableNumbers={tableNumbers}
+            matchCards={matchCards}
+            entrantById={entrantById}
+            nextCard={nextCard}
+            readOnly={isPreviewMode}
+            onOpenCard={setOpenCardId}
+            onCallNext={openSuggestionModal}
+          />
+        )}
+        {page === "GUIDE" && (
+          <FinalsGuidePage
+            notice={notice}
+            matchCards={matchCards}
+            entrantById={entrantById}
+          />
+        )}
+        {page === "INFO" && (
+          <PoolInfoPage
+            pool={pool}
+            freeTableCount={
+              tableNumbers.filter((n) => !isTableOccupied(n, matchCards)).length
+            }
+            onRecordStaffAssignment={recordStaffAssignment}
+          />
+        )}
 
-      {suggestionModalOpen &&
-        nextMatchSuggestions[0] &&
-        (() => {
-          const activeSuggestion = nextMatchSuggestions[0];
-          const suggestedCard = matchCards.find(
-            (card) => card.id === activeSuggestion.matchCardId,
-          );
-          if (!suggestedCard) return null;
-          return (
-            <NextMatchModal
-              // 対戦ごとに内部の対戦台選択stateをリセットするため、対戦
-              // カードIDをkeyにして別インスタンスとして扱う(そうしないと
-              // 「呼び出す」で次の候補に進んだ際、直前の対戦で選んだ対戦台が
-              // 選択されたまま残ってしまう)。
-              key={suggestedCard.id}
-              card={suggestedCard}
-              table={activeSuggestion.table}
-              entrantById={entrantById}
-              tableNumbers={pool?.tableNumbers ?? []}
+        {page === null && stage === "PROGRESS" && (
+          <>
+            {!isPreviewMode && (
+              <section
+                aria-label="今やること"
+                className="next-match-section no-print"
+              >
+                <NextActionsPanel
+                  actions={nextActions}
+                  matchCards={matchCards}
+                  entrantById={entrantById}
+                  onCall={openSuggestionModal}
+                  onStart={setInProgress}
+                  onEnterResult={setOpenCardId}
+                />
+              </section>
+            )}
+            <MatchCardList
+              pool={pool}
               matchCards={matchCards}
-              onStart={(tableNumber) =>
-                callSuggestedMatch(suggestedCard.id, tableNumber)
+              entrants={entrants}
+              currentActionCardId={nextActions[0]?.matchCardId ?? null}
+              onOpenCard={setOpenCardId}
+              onRecordResult={recordResult}
+              onAssignTable={assignTable}
+              onSetInProgress={setInProgress}
+              onSetCalled={setCalled}
+              readOnly={isPreviewMode}
+            />
+            {blockedMatches.map((blocked) => (
+              <p className="blocked-match-note" key={blocked.matchCardId}>
+                <span className="chip red">保留</span>
+                <span>
+                  <strong>
+                    {cardById.get(blocked.matchCardId)?.identifier}
+                  </strong>{" "}
+                  は {blocked.reason} のため開始できません
+                </span>
+              </p>
+            ))}
+          </>
+        )}
+
+        {activeCard &&
+          !isStreamLocked(activeCard) &&
+          (canCall ? (
+            <CallMatchModal
+              // 対戦ごとに対戦台の選択をリセットするため、対戦カードIDを
+              // keyにする(次の候補に進んだとき、直前の選択を残さない)。
+              key={activeCard.id}
+              card={activeCard}
+              entrantById={entrantById}
+              tableNumbers={tableNumbers}
+              pendingNumbers={pendingNumbers}
+              matchCards={matchCards}
+              onCall={(tableNumber) =>
+                call(activeCard.id, tableNumber, "CALLED")
               }
-              onClose={dismissSuggestion}
+              onStart={(tableNumber) =>
+                call(activeCard.id, tableNumber, "IN_PROGRESS")
+              }
+              onSubmitResult={(result) => submitResult(activeCard.id, result)}
+              onClose={closeMatchModal}
+            />
+          ) : (
+            !activeCard.isLocked && (
+              <MatchCardEditModal
+                key={activeCard.id}
+                card={activeCard}
+                entrantById={entrantById}
+                tableNumbers={tableNumbers}
+                matchCards={matchCards}
+                onSubmitResult={(result) => submitResult(activeCard.id, result)}
+                onAssignTable={assignTable}
+                onSetInProgress={setInProgress}
+                onSetNotStarted={setNotStarted}
+                onSetCalled={setCalled}
+                onClose={closeMatchModal}
+              />
+            )
+          ))}
+
+        {(() => {
+          const discardedCards = matchCards.filter(
+            (card) => card.discardedLocalResult !== null,
+          );
+          if (discardedCards.length === 0) return null;
+          return (
+            <DiscardedResultModal
+              cards={discardedCards}
+              entrantById={entrantById}
+              onAcknowledge={() => void acknowledgeDiscardedResults()}
             />
           );
         })()}
 
-      {(() => {
-        const discardedCards = matchCards.filter(
-          (card) => card.discardedLocalResult !== null,
-        );
-        if (discardedCards.length === 0) return null;
-        return (
-          <DiscardedResultModal
-            cards={discardedCards}
+        {finalMatchNotice && (
+          <FinalMatchNoticeModal
+            notice={finalMatchNotice}
+            card={matchCards.find(
+              (card) => card.id === finalMatchNotice.matchCardId,
+            )}
             entrantById={entrantById}
-            onAcknowledge={() => void acknowledgeDiscardedResults()}
+            onAcknowledge={() => void acknowledgeFinalMatchNotice()}
           />
-        );
-      })()}
-
-      {finalMatchNotice && (
-        <FinalMatchNoticeModal
-          notice={finalMatchNotice}
-          card={matchCards.find(
-            (card) => card.id === finalMatchNotice.matchCardId,
-          )}
-          entrantById={entrantById}
-          onAcknowledge={() => void acknowledgeFinalMatchNotice()}
-        />
-      )}
-    </div>
+        )}
+      </div>
+    </TableAdditionContext.Provider>
   );
 }

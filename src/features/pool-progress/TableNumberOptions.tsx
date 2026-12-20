@@ -10,7 +10,7 @@ interface TableNumberOptionsProps {
    * ユーザーフィードバック(2026-10-19): 占有中判定(進行中の対戦との
    * 対戦台の重複)を適用するかどうか。未着手の対戦カードは、このまま
    * 選んでもすぐに対戦が始まるわけではないため、全ての対戦台から自由に
-   * 選べる(ブロックしない)。NextMatchModal.tsxのように、選択と同時に
+   * 選べる(ブロックしない)。CallMatchModal.tsxのように、選択と同時に
    * 進行中へ変更される(=本当に対戦台を使い始める)場面でのみtrueにする。
    */
   enforceOccupancy: boolean;

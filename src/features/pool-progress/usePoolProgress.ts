@@ -29,6 +29,7 @@ import { getStartggConfig } from "../../infra/storage/adminRepository.js";
 import {
   getEntrantsByPool,
   saveEntrant,
+  saveEntrants,
 } from "../../infra/storage/entrantRepository.js";
 import {
   getMatchCardsByPool,
@@ -76,6 +77,8 @@ interface UsePoolProgressResult {
     entrantId: string,
     attendance: Attendance,
   ) => Promise<void>;
+  /** 点呼で、出欠が未確認の選手だけをまとめて出席にする。 */
+  recordAllPresent: () => Promise<void>;
   startAwayPeriod: (entrantId: string, reason: string | null) => Promise<void>;
   endAwayPeriod: (entrantId: string) => Promise<void>;
   recordStaffAssignment: (staffName: string) => Promise<void>;
@@ -92,8 +95,6 @@ interface UsePoolProgressResult {
   acknowledgeFinalMatchNotice: () => Promise<void>;
   /** 010-usability-signifiers: 注意事項を選手に説明し終えたことを記録する。 */
   markNoticeExplained: () => Promise<void>;
-  /** 010-usability-signifiers: 点呼・説明をとばして進行を始める。 */
-  startProgress: () => Promise<void>;
   /** 占有中の対戦台であれば何もせずfalseを返す(FR-014)。成功時はtrue。 */
   assignTable: (
     matchCardId: string,
@@ -125,18 +126,23 @@ interface UsePoolProgressResult {
   /**
    * FR-022: 結果確定直後、次戦候補が1件以上あれば自動的にtrueになる。
    * ユーザーフィードバック: 結果確定によって複数の対戦が同時に進行可能に
-   * なった場合、「呼び出す」を押すたびに残りの候補へ自動的に進む(全て
+   * なった場合、呼び出す・進行中にするたびに残りの候補へ自動的に進む(全て
    * 表示し終えるか閉じるまでモーダルが開いたまま)。ただしモーダルを
    * 何も選ばずに閉じた場合は、残りの候補があっても自動では再表示しない
-   * (「次戦候補」ボタン(openSuggestionModal)から手動で開き直す)。
+   * (「今やること」(openSuggestionModal)から手動で開き直す)。
    */
   suggestionModalOpen: boolean;
-  /** 次戦候補が残っている場合に、モーダルを手動で開き直す(ツールバーの「次戦候補」ボタン用)。 */
+  /** 次戦候補が残っている場合に、モーダルを手動で開く(「今やること」・台状況用)。 */
   openSuggestionModal: () => void;
-  /** FR-024: サジェストされた対戦を「進行中」に変更する(対戦台番号は任意)。 */
-  callSuggestedMatch: (
+  /**
+   * FR-024: 呼び出しのモーダルから、対戦を「呼び出し中」または「進行中」に
+   * する(対戦台は選んだものをそのまま保存する。選ばなければ未設定)。
+   * 次の候補が残っていれば、続けて次の候補のモーダルを開く。
+   */
+  callMatch: (
     matchCardId: string,
     tableNumber: string | null,
+    status: "CALLED" | "IN_PROGRESS",
   ) => Promise<void>;
   /** FR-025: モーダルを何も選ばずに閉じる。 */
   dismissSuggestion: () => void;
@@ -274,6 +280,23 @@ export function usePoolProgress(): UsePoolProgressResult {
     },
     [entrants],
   );
+
+  const recordAllPresent = useCallback(async () => {
+    const recordedAt = new Date().toISOString();
+    const updated = entrants
+      .filter((entrant) => entrant.attendance === "UNKNOWN")
+      .map((entrant) => ({
+        ...entrant,
+        attendance: "PRESENT" as const,
+        attendanceRecordedAt: recordedAt,
+      }));
+    if (updated.length === 0) return;
+    await saveEntrants(updated);
+    const byId = new Map(updated.map((entrant) => [entrant.id, entrant]));
+    setEntrants((prev) =>
+      prev.map((entrant) => byId.get(entrant.id) ?? entrant),
+    );
+  }, [entrants]);
 
   const startAwayPeriod = useCallback(
     async (entrantId: string, reason: string | null) => {
@@ -505,27 +528,26 @@ export function usePoolProgress(): UsePoolProgressResult {
     [matchCards, isPreviewMode],
   );
 
-  const callSuggestedMatch = useCallback(
-    async (matchCardId: string, tableNumber: string | null) => {
+  const callMatch = useCallback(
+    async (
+      matchCardId: string,
+      tableNumber: string | null,
+      status: "CALLED" | "IN_PROGRESS",
+    ) => {
       if (isPreviewMode) return;
       const target = matchCards.find((card) => card.id === matchCardId);
-      if (!target) return;
-      // 005-stream-match-lock: 配信台が設定されている対戦は、そもそも
-      // 次戦候補(nextMatchSuggestion.ts)の対象から除外されるため通常は
-      // ここに来ないが、念のための安全弁として同様にガードする。
+      if (!target || target.status !== "NOT_STARTED") return;
+      // 005-stream-match-lock: 配信台の対戦はモーダル自体を出さないが、
+      // 念のための安全弁として同様にガードする。
       if (isStreamLocked(target)) return;
       const updated: MatchCard = {
         ...target,
-        // ユーザーフィードバック(2026-11-08): 次戦候補から呼ぶ操作は、
-        // いきなり進行中(緑)にせず「呼び出し中」(黄色)にする。大会では
-        // 呼び出してから選手がそろったのを確認して進行中にする流れで、
-        // 黄色でないとstart.ggから選手へ通知も届かないため。
-        status: "CALLED",
-        tableNumber: tableNumber ?? target.tableNumber,
+        status,
+        tableNumber,
         // ユーザーフィードバック(2026-08-13): 状態の変更・対戦台番号を
         // startgg側にも反映できるようにする(syncRunner.tsのrunSyncが
-        // markSetCalled/assignStationToSetで送信するまでのキュー)。
-        // この操作は状態と対戦台を同時に変更するため、両方のフラグを立てる。
+        // 送信するまでのキュー)。この操作は状態と対戦台を同時に変更する
+        // ため、両方のフラグを立てる。
         statusLocalOnly: true,
         tableLocalOnly: true,
       };
@@ -535,9 +557,8 @@ export function usePoolProgress(): UsePoolProgressResult {
       await saveMatchCard(updated);
       setMatchCards(nextCards);
 
-      // ユーザーフィードバック: 「呼び出す」を押した場合のみ、残りの次戦
-      // 候補があれば続けてモーダルに表示する(閉じた場合は自動再表示
-      // しない、dismissSuggestion参照)。
+      // どこから開いた場合も、残りの次戦候補があれば続けてモーダルに
+      // 表示する(閉じた場合は自動再表示しない、dismissSuggestion参照)。
       const remaining = computeNextMatchSuggestions(
         nextCards,
         pool?.tableNumbers ?? [],
@@ -670,11 +691,6 @@ export function usePoolProgress(): UsePoolProgressResult {
     [updatePoolField],
   );
 
-  const startProgress = useCallback(
-    () => updatePoolField({ progressStartedAt: new Date().toISOString() }),
-    [updatePoolField],
-  );
-
   const startggClientAndSlug = useCallback(async () => {
     const config = await getStartggConfig();
     const tournamentSlug =
@@ -761,13 +777,13 @@ export function usePoolProgress(): UsePoolProgressResult {
     entrants,
     matchCards,
     recordAttendance,
+    recordAllPresent,
     startAwayPeriod,
     endAwayPeriod,
     recordStaffAssignment,
     recordResult,
     completeOnboarding,
     markNoticeExplained,
-    startProgress,
     finalMatchNotice,
     acknowledgeFinalMatchNotice,
     assignTable,
@@ -777,7 +793,7 @@ export function usePoolProgress(): UsePoolProgressResult {
     nextMatchSuggestions,
     suggestionModalOpen,
     openSuggestionModal,
-    callSuggestedMatch,
+    callMatch,
     dismissSuggestion,
     setInProgress,
     setNotStarted,

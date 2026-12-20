@@ -11,7 +11,6 @@ import {
   assignStationToSet,
   buildReportBracketSetInput,
   createStation,
-  fetchNextMatch,
   fetchPoolDetail,
   fetchStationList,
   fetchStations,
@@ -224,7 +223,6 @@ function mergeEntrant(local: Entrant | undefined, remote: Entrant): Entrant {
     attendanceRecordedAt: local.attendanceRecordedAt,
     awayPeriods: local.awayPeriods,
     poolFinished: local.poolFinished,
-    nextMatch: local.nextMatch,
   };
 }
 
@@ -560,38 +558,10 @@ async function runSyncOnce(): Promise<SyncResult> {
     const mergedCards = recomputeIsLocked(
       reconcileAdvancement(mergedCardsBeforeReconcile),
     );
-    const mergedEntrantsBeforeNextMatch = detail.entrants.map((remote) =>
-      mergeEntrant(localEntrantById.get(remote.id), remote),
-    );
-
-    // FR-018/FR-019: プールを終えた選手について、次戦(後続フェーズ配置)を
-    // Q3で取得しキャッシュしておく(オフライン時にも表示できるように)。
-    const mergedEntrants = await Promise.all(
-      mergedEntrantsBeforeNextMatch.map(async (entrant) => {
-        const poolFinished = computePoolFinished(entrant.id, mergedCards);
-        if (!poolFinished) {
-          return { ...entrant, poolFinished };
-        }
-        // ユーザーフィードバック(2026-10-20): 次のセット自体が見つかって
-        // いても(confirmed)、対戦相手はstart.gg側で後から確定する。相手が
-        // 確定するまでは取得し直す(以前はconfirmedの時点で以後一切取得
-        // し直さず、「不明」のまま更新されなかった)。対戦台は運用上
-        // 割り当てないこともあり、待ち続けるとプール終了選手の人数分の
-        // リクエストが毎回続いてしまうため、条件に含めない。
-        if (
-          entrant.nextMatch?.confirmed &&
-          entrant.nextMatch.opponentName !== null
-        ) {
-          return { ...entrant, poolFinished };
-        }
-        try {
-          const nextMatch = await fetchNextMatch(client, entrant.id);
-          return { ...entrant, poolFinished, nextMatch };
-        } catch {
-          return { ...entrant, poolFinished };
-        }
-      }),
-    );
+    const mergedEntrants = detail.entrants.map((remote) => ({
+      ...mergeEntrant(localEntrantById.get(remote.id), remote),
+      poolFinished: computePoolFinished(remote.id, mergedCards),
+    }));
 
     if (mergedEntrants.length > 0) {
       await saveEntrants(mergedEntrants);

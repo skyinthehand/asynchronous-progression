@@ -7,6 +7,7 @@ import {
 } from "../../../src/features/pool-progress/BracketBoard.js";
 
 const HEADER_HEIGHT = 24;
+const EDGE = 10;
 const OLD_ROW_HEIGHT = 160;
 
 function card(
@@ -67,19 +68,15 @@ describe("010-usability-signifiers: compact bracket (US5)", () => {
         entrantById={new Map()}
         nextCardIds={new Set()}
         blockedCardIds={new Set()}
-        onRecordResult={() => {}}
+        currentActionCardId={null}
         tableNumbers={[]}
-        onAssignTable={async () => true}
-        onSetInProgress={() => {}}
-        onSetNotStarted={() => {}}
-        onSetCalled={() => {}}
+        onOpenCard={() => {}}
       />,
     );
     const tree = container.querySelector(".bracket-tree") as HTMLElement;
     const height = Number.parseInt(tree.style.height, 10);
-    const rows = (height - HEADER_HEIGHT) / ROW_HEIGHT;
+    const rows = (height - EDGE) / ROW_HEIGHT;
     expect(Number.isInteger(rows)).toBe(true);
-    expect(ROW_HEIGHT).toBe(72);
     expect(height).toBeLessThanOrEqual(
       (HEADER_HEIGHT + rows * OLD_ROW_HEIGHT) / 2,
     );

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { openStateAndTable, skipToResultEntry } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", () => ({
   fetchEventRules: vi.fn().mockRejectedValue(new Error("offline")),
@@ -58,6 +59,7 @@ async function seedBracketPool(tableNumbers: string[] = ["1"]) {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers,
   });
   for (const [id, name] of [
@@ -72,7 +74,6 @@ async function seedBracketPool(tableNumbers: string[] = ["1"]) {
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -101,7 +102,7 @@ describe("Match cards on the bracket board have no operable elements; tapping th
     await resetDb();
   });
 
-  it("does not render any button or select directly on the card, only a pencil icon as a tap affordance", async () => {
+  it("does not render any button or select directly on the card; the whole card is the tap target", async () => {
     await seedBracketPool();
     const user = userEvent.setup();
     render(<App />);
@@ -113,10 +114,9 @@ describe("Match cards on the bracket board have no operable elements; tapping th
     expect(within(card).queryAllByRole("button")).toHaveLength(0);
     expect(within(card).queryByRole("combobox")).not.toBeInTheDocument();
     expect(card.getAttribute("role")).toBe("button");
-    expect(card).toHaveTextContent("✏️");
   });
 
-  it("opens the edit modal when tapping anywhere on the card, and it contains the progress toggle, table select, and score entry", async () => {
+  it("opens the call modal when tapping anywhere on a card that has not started", async () => {
     await seedBracketPool();
     const user = userEvent.setup();
     render(<App />);
@@ -127,22 +127,39 @@ describe("Match cards on the bracket board have no operable elements; tapping th
     // カードのどこ(選手名部分)をタップしても開く。
     await user.click(within(card).getByText("Alice"));
 
-    const modalHeading = await screen.findByRole("heading", {
-      name: "WFの編集",
-    });
-    const modal = modalHeading.closest(".app-modal") as HTMLElement;
-    expect(
-      within(modal).getByRole("button", { name: "進行中" }),
-    ).toBeInTheDocument();
+    const modal = (
+      await screen.findByRole("heading", { name: "WFの呼び出し" })
+    ).closest(".app-modal") as HTMLElement;
     expect(
       within(modal).getByRole("group", { name: "対戦台" }),
     ).toBeInTheDocument();
     expect(
-      within(modal).getByRole("group", { name: "Aliceのスコア" }),
+      within(modal).getByRole("button", { name: "進行中にする" }),
+    ).toHaveClass("btn-primary");
+    expect(
+      within(modal).getByRole("button", { name: "呼び出し中にする" }),
+    ).not.toHaveClass("btn-primary");
+    expect(
+      within(modal).queryByRole("group", { name: "Aliceのスコア" }),
+    ).not.toBeInTheDocument();
+
+    // 呼び出さずに進むと、スコアだけが出る(状態・対戦台は出さない)。
+    await skipToResultEntry(user);
+    const edit = screen
+      .getByRole("heading", { name: "WFの編集" })
+      .closest(".app-modal") as HTMLElement;
+    expect(
+      within(edit).getByRole("group", { name: "Aliceのスコア" }),
     ).toBeInTheDocument();
     expect(
-      within(modal).getByRole("group", { name: "Bobのスコア" }),
+      within(edit).getByRole("group", { name: "Bobのスコア" }),
     ).toBeInTheDocument();
+    expect(
+      within(edit).queryByRole("group", { name: "対戦台" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(edit).queryByRole("button", { name: "状態・対戦台を変える" }),
+    ).not.toBeInTheDocument();
   });
 
   it("leaves the result unchanged when the edit modal is closed without submitting", async () => {
@@ -154,6 +171,7 @@ describe("Match cards on the bracket board have no operable elements; tapping th
     const card = (await screen.findByText("WF")).closest("li");
     if (!card) throw new Error("card not found");
     await user.click(card);
+    await skipToResultEntry(user);
 
     const modalHeading = await screen.findByRole("heading", {
       name: "WFの編集",
@@ -171,6 +189,36 @@ describe("Match cards on the bracket board have no operable elements; tapping th
     expect(card1?.tableNumber).toBeNull();
   });
 
+  it("opens the edit modal from 今やること and from an occupied table (010 #7)", async () => {
+    await seedBracketPool();
+    const db = await getDb();
+    const stored = await db.get("matchCards", "card-1");
+    if (!stored) throw new Error("card not found");
+    await db.put("matchCards", {
+      ...stored,
+      status: "IN_PROGRESS",
+      tableNumber: "1",
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await acknowledgeNotice(user);
+
+    for (const name of [/結果を入力$/, /^卓 1/]) {
+      if (name.test("卓 1")) {
+        await user.click(screen.getByRole("button", { name: "台状況" }));
+      }
+      await user.click(await screen.findByRole("button", { name }));
+      const heading = await screen.findByRole("heading", {
+        name: "WFの編集",
+      });
+      const modal = heading.closest(".app-modal") as HTMLElement;
+      await user.click(within(modal).getByRole("button", { name: "閉じる" }));
+      expect(
+        screen.queryByRole("heading", { name: "WFの編集" }),
+      ).not.toBeInTheDocument();
+    }
+  });
+
   it("submits the result and closes the modal when a score is confirmed", async () => {
     await seedBracketPool();
     const user = userEvent.setup();
@@ -180,6 +228,7 @@ describe("Match cards on the bracket board have no operable elements; tapping th
     const card = (await screen.findByText("WF")).closest("li");
     if (!card) throw new Error("card not found");
     await user.click(card);
+    await skipToResultEntry(user);
 
     const modalHeading = await screen.findByRole("heading", {
       name: "WFの編集",
@@ -210,31 +259,23 @@ describe("Match cards on the bracket board have no operable elements; tapping th
     if (!card) throw new Error("card not found");
     await user.click(card);
 
-    const modalHeading = await screen.findByRole("heading", {
-      name: "WFの編集",
-    });
-    const modal = modalHeading.closest(".app-modal") as HTMLElement;
-    const stateGroup = within(modal).getByRole("group", { name: "状態" });
     await user.click(
-      within(stateGroup).getByRole("button", { name: "呼び出し中" }),
+      await screen.findByRole("button", { name: "呼び出し中にする" }),
     );
 
     const db = await getDb();
     let saved = await db.get("matchCards", "card-1");
     expect(saved?.status).toBe("CALLED");
     expect(saved?.statusLocalOnly).toBe(true);
-    expect(
-      within(stateGroup).getByRole("button", { name: "呼び出し中" }),
-    ).toHaveClass("on");
 
     // カード上でも「呼び出し中」と分かる。
-    await user.click(within(modal).getByRole("button", { name: "閉じる" }));
     expect(within(card).getByText("呼び出し中")).toBeInTheDocument();
 
     // 呼び出し中から進行中にできる。
     await user.click(card);
     const reopened = await screen.findByRole("heading", { name: "WFの編集" });
     const reopenedModal = reopened.closest(".app-modal") as HTMLElement;
+    await openStateAndTable(user);
     await user.click(
       within(
         within(reopenedModal).getByRole("group", { name: "状態" }),
@@ -255,23 +296,21 @@ describe("Match cards on the bracket board have no operable elements; tapping th
     await user.click(card);
 
     const modalHeading = await screen.findByRole("heading", {
-      name: "WFの編集",
+      name: "WFの呼び出し",
     });
     const modal = modalHeading.closest(".app-modal") as HTMLElement;
-    await user.click(within(modal).getByRole("button", { name: "進行中" }));
-    const tableGroup = within(modal).getByRole("group", { name: "対戦台" });
-    await user.click(within(tableGroup).getByRole("button", { name: "卓 2" }));
+    await user.click(within(modal).getByRole("button", { name: "卓 2" }));
+    await user.click(
+      within(modal).getByRole("button", { name: "進行中にする" }),
+    );
 
     const db = await getDb();
     const card1 = await db.get("matchCards", "card-1");
     expect(card1?.status).toBe("IN_PROGRESS");
     expect(card1?.tableNumber).toBe("2");
 
-    // 進行中バッジ・対戦台の表示は、カードを開かなくても分かるよう
-    // モーダルを閉じた後もカード上に残る(操作自体は不可)。
-    await user.click(within(modal).getByRole("button", { name: "閉じる" }));
-    expect(within(card).getByText("進行中")).toBeInTheDocument();
-    expect(within(card).getByText("卓 2")).toBeInTheDocument();
+    // 状態・対戦台は、カードを開かなくても分かる。
+    expect(await within(card).findByText("卓2 進行中")).toBeInTheDocument();
     expect(within(card).queryAllByRole("button")).toHaveLength(0);
 
     // ユーザーフィードバック(2026-10-17): 進行中の対戦を開いたときにも
@@ -281,6 +320,7 @@ describe("Match cards on the bracket board have no operable elements; tapping th
     await user.click(card);
     const reopened = await screen.findByRole("heading", { name: "WFの編集" });
     const reopenedModal = reopened.closest(".app-modal") as HTMLElement;
+    await openStateAndTable(user);
     const stateGroup = within(reopenedModal).getByRole("group", {
       name: "状態",
     });
@@ -303,6 +343,9 @@ describe("Match cards on the bracket board have no operable elements; tapping th
 
   it("does not throw a tie error when only the table is assigned and no score has been touched (2026-10-19)", async () => {
     await seedBracketPool(["1", "2"]);
+    const stored = await (await getDb()).get("matchCards", "card-1");
+    if (!stored) throw new Error("card not found");
+    await (await getDb()).put("matchCards", { ...stored, status: "CALLED" });
     const user = userEvent.setup();
     render(<App />);
     await acknowledgeNotice(user);
@@ -315,6 +358,7 @@ describe("Match cards on the bracket board have no operable elements; tapping th
       name: "WFの編集",
     });
     const modal = modalHeading.closest(".app-modal") as HTMLElement;
+    await openStateAndTable(user);
 
     // ユーザーフィードバック(2026-10-19): UIデザインだけでは状態・対戦台が
     // 保存ボタンを押さなくても即座に保存されることが分からなかったため、
@@ -341,7 +385,7 @@ describe("Match cards on the bracket board have no operable elements; tapping th
     const db = await getDb();
     const card1 = await db.get("matchCards", "card-1");
     expect(card1?.tableNumber).toBe("2");
-    expect(card1?.status).toBe("NOT_STARTED");
+    expect(card1?.status).toBe("CALLED");
   });
 
   it("does not revert an in-progress card to not-started once already reflected to start.gg", async () => {
@@ -381,6 +425,7 @@ describe("Match cards on the bracket board have no operable elements; tapping th
       name: "WFの編集",
     });
     const modal = modalHeading.closest(".app-modal") as HTMLElement;
+    await openStateAndTable(user);
     const stateGroup = within(modal).getByRole("group", { name: "状態" });
     await user.click(
       within(stateGroup).getByRole("button", { name: "未着手" }),
@@ -415,6 +460,7 @@ describe("Match cards on the bracket board have no operable elements; tapping th
       staffName: null,
       lastSyncedAt: null,
       onboardingCompletedAt: new Date().toISOString(),
+      progressStartedAt: new Date().toISOString(),
       tableNumbers: [],
     });
     for (const [id, name] of [
@@ -430,7 +476,6 @@ describe("Match cards on the bracket board have no operable elements; tapping th
         attendanceRecordedAt: null,
         poolFinished: false,
         seed: null,
-        nextMatch: null,
         awayPeriods: [],
       });
     }
@@ -533,6 +578,7 @@ describe("Assigning a table before both entrants are decided (2026-10-19)", () =
       staffName: null,
       lastSyncedAt: null,
       onboardingCompletedAt: new Date().toISOString(),
+      progressStartedAt: new Date().toISOString(),
       tableNumbers,
     });
     for (const [id, name] of [
@@ -548,7 +594,6 @@ describe("Assigning a table before both entrants are decided (2026-10-19)", () =
         attendanceRecordedAt: null,
         poolFinished: false,
         seed: null,
-        nextMatch: null,
         awayPeriods: [],
       });
     }
@@ -601,7 +646,6 @@ describe("Assigning a table before both entrants are decided (2026-10-19)", () =
     const card = (await screen.findByText("R2-1")).closest("li");
     if (!card) throw new Error("card not found");
     expect(card.getAttribute("role")).toBe("button");
-    expect(card).toHaveTextContent("✏️");
     await user.click(card);
 
     const modalHeading = await screen.findByRole("heading", {

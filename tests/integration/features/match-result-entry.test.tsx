@@ -50,6 +50,7 @@ async function seedPool(matchCards: Record<string, unknown>[]) {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers: [],
   });
   for (const [id, name] of [
@@ -64,7 +65,6 @@ async function seedPool(matchCards: Record<string, unknown>[]) {
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }

@@ -95,6 +95,7 @@ async function seedPool(
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers: ["1"],
   });
   for (const [id, name] of [
@@ -109,7 +110,6 @@ async function seedPool(
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -173,7 +173,7 @@ describe("Stream lock (005-stream-match-lock)", () => {
       if (!card) throw new Error("card not found");
       await user.click(card);
       expect(
-        await screen.findByRole("heading", { name: "Aの編集" }),
+        await screen.findByRole("heading", { name: "Aの呼び出し" }),
       ).toBeInTheDocument();
     });
 
@@ -483,7 +483,7 @@ describe("Stream lock (005-stream-match-lock)", () => {
       expect(within(after).queryByText("配信予定")).not.toBeInTheDocument();
       await user2.click(after);
       expect(
-        await screen.findByRole("heading", { name: "Aの編集" }),
+        await screen.findByRole("heading", { name: "Aの呼び出し" }),
       ).toBeInTheDocument();
     });
   });

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { selectMenu } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", () => ({
   fetchEventRules: vi.fn().mockRejectedValue(new Error("offline")),
@@ -49,6 +50,7 @@ async function seedPool() {
     // オンボーディングウィザードは別テスト(pool-onboarding.test.tsx)で
     // 個別に検証するため、ここでは既完了扱いにして通常画面の検証に集中する。
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
   });
   await db.put("entrants", {
     id: "entrant-1",
@@ -58,7 +60,6 @@ async function seedPool() {
     attendanceRecordedAt: null,
     poolFinished: false,
     seed: null,
-    nextMatch: null,
     awayPeriods: [],
   });
   await db.put("entrants", {
@@ -69,7 +70,6 @@ async function seedPool() {
     attendanceRecordedAt: null,
     poolFinished: false,
     seed: null,
-    nextMatch: null,
     awayPeriods: [],
   });
   await db.put("matchCards", {
@@ -102,8 +102,8 @@ async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function openPlayersTab(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("tab", { name: /選手/ }));
-  return screen.getByRole("table");
+  await user.click(await screen.findByRole("button", { name: "点呼・離席" }));
+  return screen.getByRole("list", { name: "選手一覧" });
 }
 
 describe("Pool progress offline persistence (User Story 2)", () => {
@@ -134,6 +134,7 @@ describe("Pool progress offline persistence (User Story 2)", () => {
       staffName: null,
       lastSyncedAt: null,
       onboardingCompletedAt: new Date().toISOString(),
+      progressStartedAt: new Date().toISOString(),
     });
 
     const user = userEvent.setup();
@@ -146,7 +147,7 @@ describe("Pool progress offline persistence (User Story 2)", () => {
     expect(screen.queryByText(/Alice vs Bob/)).not.toBeInTheDocument();
   });
 
-  it("shows tournament/event/phase/pool names in the header when available", async () => {
+  it("shows the pool name in the header and the tournament/event/phase names in the pool info", async () => {
     const db = await getDb();
     const pool = await db.get("pools", "pool-1");
     await db.put("pools", {
@@ -161,31 +162,30 @@ describe("Pool progress offline persistence (User Story 2)", () => {
     await acknowledgeNotice(user);
 
     expect(
-      await screen.findByRole("heading", {
-        level: 2,
-        name: "IMPACT MAJOR #4 - Ultimate Singles - 予選プール - Pool 1",
-      }),
+      await screen.findByRole("heading", { level: 1, name: "Pool 1" }),
+    ).toBeInTheDocument();
+    await selectMenu(user, "プール情報・担当者");
+    expect(
+      screen.getByText("IMPACT MAJOR #4 / Ultimate Singles / 予選プール"),
     ).toBeInTheDocument();
   });
 
-  it("shows the staff assignment inline, and keeps attendance/away/entrant details behind the '選手' tab by default", async () => {
+  it("keeps the staff assignment in the menu and attendance/away behind 点呼・離席", async () => {
     const user = userEvent.setup();
     render(<App />);
     await acknowledgeNotice(user);
     await screen.findByText(/Alice vs Bob/);
 
-    // デザイン刷新(2026-10-09): 進行担当者はモーダルに隠さず、プール統計
-    // グリッドに常時表示する。
-    expect(screen.getByText(/現在の担当者/)).toBeInTheDocument();
-    // 一方、出欠・離席・選手一覧は既定では非表示で、「選手」タブに
-    // まとめられている。
+    expect(screen.queryByText(/現在の担当者/)).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("cell", { name: "Alice" }),
+      screen.queryByRole("list", { name: "選手一覧" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /選手/ })).toBeInTheDocument();
-
     await openPlayersTab(user);
-    expect(screen.getByRole("cell", { name: "Alice" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: "Alice の出欠" }),
+    ).toBeInTheDocument();
+    await selectMenu(user, "プール情報・担当者");
+    expect(screen.getByText(/現在の担当者/)).toBeInTheDocument();
   });
 
   it("persists attendance (recorded via the '選手' tab) across a simulated reload", async () => {
@@ -195,7 +195,7 @@ describe("Pool progress offline persistence (User Story 2)", () => {
     await screen.findByText(/Alice vs Bob/);
 
     const table = await openPlayersTab(user);
-    const aliceRow = within(table).getByText("Alice").closest("tr");
+    const aliceRow = within(table).getByText("Alice").closest("li");
     if (!aliceRow) throw new Error("Alice row not found");
     await user.click(within(aliceRow).getByRole("button", { name: "出席" }));
 
@@ -213,7 +213,7 @@ describe("Pool progress offline persistence (User Story 2)", () => {
     const reopenedTable = await openPlayersTab(user2);
     const reloadedAliceRow = within(reopenedTable)
       .getByText("Alice")
-      .closest("tr");
+      .closest("li");
     if (!reloadedAliceRow) throw new Error("Alice row not found");
     expect(
       within(reloadedAliceRow).getByRole("button", { name: "出席" }),

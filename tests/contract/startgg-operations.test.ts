@@ -6,7 +6,6 @@ import {
   buildReportBracketSetInput,
   createStation,
   fetchEventRules,
-  fetchNextMatch,
   fetchPoolDetail,
   fetchStationList,
   fetchStations,
@@ -959,46 +958,6 @@ describe("Q2: fetchPoolDetail", () => {
     const detail = await fetchPoolDetail(client, "1000");
     // 12345は実在しないIDだが、"preview_"形式ではないため一切いじらない。
     expect(detail.matchCards[0].entrant1SourceMatchId).toBe("12345");
-  });
-});
-
-describe("Q3: fetchNextMatch", () => {
-  it("returns the opponent and table when a next set exists", async () => {
-    const client = fakeClient({
-      entrant: {
-        paginatedSets: {
-          nodes: [
-            {
-              station: { number: 7 },
-              slots: [
-                { entrant: { id: "e1", name: "Alice" } },
-                { entrant: { id: "e9", name: "Dana" } },
-              ],
-            },
-          ],
-        },
-      },
-    });
-
-    const result = await fetchNextMatch(client, "e1");
-    expect(result).toEqual({
-      opponentName: "Dana",
-      tableNumber: "7",
-      confirmed: true,
-    });
-  });
-
-  it("returns an unconfirmed result when no next set is available", async () => {
-    const client = fakeClient({
-      entrant: { paginatedSets: { nodes: [] } },
-    });
-
-    const result = await fetchNextMatch(client, "e1");
-    expect(result).toEqual({
-      opponentName: null,
-      tableNumber: null,
-      confirmed: false,
-    });
   });
 });
 

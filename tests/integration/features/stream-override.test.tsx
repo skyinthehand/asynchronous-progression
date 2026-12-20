@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import { resetLastKnownStationsForTest } from "../../../src/features/stations/addStation.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { selectMenu } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", async (importOriginal) => {
   const actual =
@@ -89,6 +90,7 @@ async function seed({
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers,
     pendingStationNumbers,
   });
@@ -104,7 +106,6 @@ async function seed({
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -234,7 +235,7 @@ describe("006-stream-unassign-for-result: overriding the stream with a table", (
     );
 
     expect(
-      await screen.findByRole("heading", { name: "WFの編集" }),
+      await screen.findByRole("heading", { name: "WFの呼び出し" }),
     ).toBeInTheDocument();
     expect(operations.assignStationToSet).toHaveBeenCalledWith(
       expect.anything(),
@@ -301,7 +302,7 @@ describe("006-stream-unassign-for-result: overriding the stream with a table", (
       within(modal).getByRole("button", { name: "外して続ける" }),
     );
 
-    await screen.findByRole("heading", { name: "WFの編集" });
+    await screen.findByRole("heading", { name: "WFの呼び出し" });
     expect(operations.assignStationToSet).toHaveBeenCalledWith(
       expect.anything(),
       "card-1",
@@ -324,7 +325,7 @@ describe("006-stream-unassign-for-result: overriding the stream with a table", (
       within(modal).getByRole("button", { name: "外して続ける" }),
     );
     const editHeading = await screen.findByRole("heading", {
-      name: "WFの編集",
+      name: "WFの呼び出し",
     });
     await user.click(
       within(editHeading.closest(".app-modal") as HTMLElement).getByRole(
@@ -336,7 +337,7 @@ describe("006-stream-unassign-for-result: overriding the stream with a table", (
     vi.mocked(operations.fetchPoolDetail).mockResolvedValue(
       remoteDetail({ tableNumber: "1" }),
     );
-    await user.click(await screen.findByRole("button", { name: "今すぐ同期" }));
+    await selectMenu(user, "今すぐ同期");
     await screen.findByText("同期しました");
     expect((await getCard())?.streamOverride).toMatchObject({
       streamId: "st-1",
@@ -346,7 +347,7 @@ describe("006-stream-unassign-for-result: overriding the stream with a table", (
     vi.mocked(operations.fetchPoolDetail).mockResolvedValue(
       remoteDetail({ tableNumber: "1", streamId: "st-2" }),
     );
-    await user.click(screen.getByRole("button", { name: "今すぐ同期" }));
+    await selectMenu(user, "今すぐ同期");
     // 別の配信になった: 上書きの記録(st-1)と一致しないため再びロックされる。
     await waitFor(async () => expect((await getCard())?.streamId).toBe("st-2"));
     expect((await getCard())?.streamOverride).toMatchObject({
@@ -381,7 +382,7 @@ describe("006-stream-unassign-for-result: overriding the stream with a table", (
       "対戦台を割り当てられませんでした: Unauthorized",
     );
     expect(
-      screen.queryByRole("heading", { name: "WFの編集" }),
+      screen.queryByRole("heading", { name: /^WFの/ }),
     ).not.toBeInTheDocument();
     expect((await getCard())?.streamOverride ?? null).toBeNull();
   });
@@ -458,7 +459,7 @@ describe("006-stream-unassign-for-result: overriding the stream with a table", (
         screen.queryByRole("heading", { name: /配信台から外して/ }),
       ).not.toBeInTheDocument();
       expect(
-        screen.queryByRole("heading", { name: "WFの編集" }),
+        screen.queryByRole("heading", { name: /^WFの/ }),
       ).not.toBeInTheDocument();
     },
   );

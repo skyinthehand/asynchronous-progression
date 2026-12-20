@@ -45,6 +45,7 @@ async function seedPool() {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
   });
   await db.put("entrants", {
     id: "entrant-1",
@@ -54,7 +55,6 @@ async function seedPool() {
     attendanceRecordedAt: null,
     poolFinished: false,
     seed: null,
-    nextMatch: null,
     awayPeriods: [],
   });
 }
@@ -65,8 +65,8 @@ async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function openPlayersTab(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("tab", { name: /選手/ }));
-  return screen.getByRole("table");
+  await user.click(await screen.findByRole("button", { name: "点呼・離席" }));
+  return screen.getByRole("list", { name: "選手一覧" });
 }
 
 /**
@@ -86,7 +86,7 @@ describe("Away period start time display (2026-08-14)", () => {
     await acknowledgeNotice(user);
 
     const table = await openPlayersTab(user);
-    const row = within(table).getByText("Alice").closest("tr");
+    const row = within(table).getByText("Alice").closest("li");
     if (!row) throw new Error("Alice row not found");
     expect(row.textContent).not.toMatch(/\d{2}:\d{2}〜/);
 
@@ -112,8 +112,8 @@ describe("Away period start time display (2026-08-14)", () => {
     await acknowledgeNotice(user);
 
     await openPlayersTab(user);
-    await user.type(screen.getByLabelText("離席理由(任意):"), "トイレ");
-    const row = screen.getByText("Alice").closest("tr");
+    await user.type(screen.getByLabelText("離席理由(任意)"), "トイレ");
+    const row = screen.getByText("Alice").closest("li");
     if (!row) throw new Error("Alice row not found");
     await user.click(within(row).getByRole("button", { name: "離席する" }));
 
@@ -130,7 +130,7 @@ describe("Away period start time display (2026-08-14)", () => {
     await acknowledgeNotice(user);
 
     const table = await openPlayersTab(user);
-    const row = within(table).getByText("Alice").closest("tr");
+    const row = within(table).getByText("Alice").closest("li");
     if (!row) throw new Error("Alice row not found");
     await user.click(within(row).getByRole("button", { name: "離席する" }));
 

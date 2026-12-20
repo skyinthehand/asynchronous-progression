@@ -521,6 +521,7 @@ label {
 
 .tcell:disabled {
   cursor: default;
+  background: var(--paper);
   color: var(--muted);
 }
 
@@ -699,46 +700,10 @@ label {
   stroke-width: 2;
 }
 
-.bracket-tree-round-label {
-  position: absolute;
-  top: 0;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink);
-}
-
-.bracket-tree-round-label .bracket-tree-round-label-ja {
-  display: block;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted);
-}
-
 .bracket-tree-matches {
   list-style: none;
   padding: 0;
   margin: 0;
-}
-
-/* モックアップの`.set`(状態別)+`.box`+`.row`構成。 */
-.bracket-tree-matches .match-card {
-  display: flex;
-  align-items: flex-start;
-  border: none;
-  background: transparent;
-  padding: 0;
-  margin-bottom: 0;
-  gap: 0;
-}
-
-.match-card-side-id {
-  width: 20px;
-  flex: none;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--muted);
-  padding-top: 8px;
-  font-family: "IBM Plex Mono", monospace;
 }
 
 .match-card-box {
@@ -748,51 +713,6 @@ label {
   background: var(--paper);
   display: flex;
   flex-direction: column;
-}
-
-.bracket-tree-matches .match-card.match-card-wait .match-card-box {
-  border-style: dashed;
-  border-color: #8c8c8c;
-}
-
-.bracket-tree-matches .match-card.match-card-in-progress .match-card-box {
-  border-width: 2px;
-}
-
-/* ユーザーフィードバック(2026-10-13): 共通の.match-card-next(li要素自体に
-   outlineを付ける、総当り表<tr>向けのルール)が、ブラケットの<li>(識別子
-   列+カード本体をまとめて囲む要素)にもそのままかかってしまい、カード
-   本体(.match-card-box)だけに付けている太枠・影とは別に、側の識別子列
-   まで含めた一回り大きい・位置のずれた二重の枠線が見えてしまっていた。
-   ブラケットでは.match-card-box側の太枠・影だけで「次に進行」を示すため、
-   li自体のoutlineは明示的に無効化する。 */
-.bracket-tree-matches .match-card.match-card-next {
-  outline: none;
-}
-
-.bracket-tree-matches .match-card.match-card-next .match-card-box {
-  border: 3px solid var(--ink);
-  box-shadow: 5px 5px 0 var(--accent);
-  outline: none;
-}
-
-.bracket-tree-matches .match-card.match-card-blocked .match-card-meta-state {
-  color: var(--warn);
-  font-weight: 700;
-  border: 1px solid var(--warn);
-}
-
-.bracket-tree-matches
-  .match-card.match-card-in-progress
-  .match-card-meta-state {
-  background: var(--ink);
-  color: var(--paper);
-}
-
-.bracket-tree-matches .match-card.match-card-next .match-card-meta-state {
-  background: var(--accent);
-  color: var(--ink);
-  font-weight: 700;
 }
 
 .match-card-clickable {
@@ -828,12 +748,6 @@ label {
   min-width: 0;
 }
 
-.match-card-edit-icon {
-  flex-shrink: 0;
-  font-size: 0.75rem;
-  line-height: 1;
-}
-
 .match-card-players {
   display: flex;
   flex-direction: column;
@@ -850,20 +764,6 @@ label {
 
 .match-card-players .match-card-player + .match-card-player {
   border-top: 1px solid var(--line);
-}
-
-/* モックアップの`.seed`(シード番号、start.ggから取得。Phase 0参照)。 */
-.match-card-player-seed {
-  width: 26px;
-  flex: none;
-  align-self: stretch;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--tint);
-  font-size: 11px;
-  color: #3d3d3d;
-  font-family: "IBM Plex Mono", monospace;
 }
 
 .match-card-player-name {
@@ -1039,13 +939,6 @@ label {
   min-width: 0;
 }
 
-.score-entry-seed {
-  font-size: 12px;
-  color: var(--muted);
-  background: var(--tint);
-  padding: 1px 6px;
-}
-
 .score-entry-name {
   font-size: 17px;
   font-weight: 700;
@@ -1128,17 +1021,6 @@ label {
 .match-card-status-badge-called {
   color: var(--ink);
   background: var(--accent);
-  border: 1px solid var(--ink);
-}
-
-.bracket-tree-matches .match-card.match-card-called .match-card-box {
-  border-width: 2px;
-}
-
-.bracket-tree-matches .match-card.match-card-called .match-card-meta-state {
-  background: var(--accent);
-  color: var(--ink);
-  font-weight: 700;
   border: 1px solid var(--ink);
 }
 
@@ -1435,7 +1317,7 @@ label {
   padding-left: 1.4rem;
 }
 
-/* 002-match-scoring-and-flow: 次戦候補モーダル(NextMatchModal)。 */
+/* 002-match-scoring-and-flow: 次戦候補モーダル(CallMatchModal)。 */
 .next-match-modal-away-warning {
   background: var(--accent);
   border: 1.5px solid var(--ink);
@@ -1580,27 +1462,6 @@ label {
   font-size: 13px;
   padding: 4px 10px;
   border: 1px solid var(--ink);
-}
-
-.header-sync-sub {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-/* ユーザーフィードバック(2026-10-18): 同期済み表示の横の手動同期ボタン。 */
-.header-sync-refresh:disabled {
-  opacity: 1;
-  cursor: wait;
-}
-
-.header-sync-refresh:disabled svg {
-  animation: header-sync-refresh-spin 0.8s linear infinite;
-}
-
-@keyframes header-sync-refresh-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .header-sync-message {
@@ -1763,321 +1624,6 @@ label {
   line-height: 1.6;
 }
 
-/* --- プール見出し・統計グリッド(PoolProgressScreen.tsx) --- */
-.pool-breadcrumb {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  text-transform: none;
-  letter-spacing: 0.02em;
-  font-size: 12px;
-  margin-top: 20px;
-}
-
-.pool-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px 40px;
-  margin-top: 8px;
-  padding-bottom: 20px;
-  border-bottom: 2px solid var(--ink);
-}
-
-.pool-title {
-  margin: 0;
-  font-size: 44px;
-  line-height: 0.95;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.pool-stat-grid {
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  gap: 12px 28px;
-  flex: 1 1 520px;
-  max-width: 820px;
-  min-width: 0;
-}
-
-.pool-stat-grid dt {
-  margin: 0;
-}
-
-.pool-stat-grid dd {
-  margin: 4px 0 0;
-}
-
-.pool-stat-big {
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.pool-stat-sub {
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.pool-progress-bar {
-  height: 4px;
-  background: #e3e3e3;
-  margin-top: 6px;
-}
-
-.pool-progress-bar > div {
-  height: 4px;
-  background: var(--ink);
-}
-
-.pool-stat-staff {
-  grid-column: span 2;
-  min-width: 200px;
-}
-
-.pool-stat-staff .staff-assignment-panel {
-  border: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.pool-stat-staff .staff-assignment-panel p {
-  margin: 0;
-  font-size: 14px;
-}
-
-/* --- 次の対戦・卓の状況(PoolProgressScreen.tsx) --- */
-.next-match-section {
-  margin-top: 20px;
-}
-
-.next-card {
-  border: 3px solid var(--ink);
-  box-shadow: 6px 6px 0 var(--accent);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-}
-
-.next-card-head {
-  background: var(--ink);
-  color: var(--paper);
-  padding: 14px 20px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  min-width: 150px;
-}
-
-.next-card-kicker {
-  color: var(--accent) !important;
-  font-weight: 700;
-}
-
-.next-card-id {
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.1;
-}
-
-.next-card-body {
-  flex: 1 1 320px;
-  padding: 14px 20px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.next-card-entrants {
-  font-size: 22px;
-  font-weight: 700;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 10px;
-}
-
-.next-card-vs {
-  font-size: 14px;
-  color: var(--muted);
-  font-weight: 500;
-}
-
-.next-card-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 14px 20px;
-}
-
-.next-card-empty {
-  border: 1.5px dashed #8c8c8c;
-  padding: 18px 20px;
-  color: var(--muted);
-  font-size: 15px;
-  margin: 0;
-}
-
-.table-strip {
-  margin-top: 18px;
-}
-
-.table-strip-label {
-  margin-bottom: 8px;
-}
-
-.table-strip-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 8px;
-}
-
-.table-strip-sub {
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.blocked-match-note {
-  margin-top: 10px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  font-size: 14px;
-  color: var(--warn);
-}
-
-/* --- タブ(PoolProgressScreen.tsx) --- */
-.tabs-row {
-  margin-top: 28px;
-}
-
-.tabs {
-  display: flex;
-  gap: 28px;
-  border-bottom: 2px solid var(--ink);
-  overflow-x: auto;
-}
-
-.tab {
-  all: unset;
-  cursor: pointer;
-  min-height: 48px;
-  padding: 0 4px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--muted);
-  border-bottom: 4px solid transparent;
-  margin-bottom: -2px;
-}
-
-.tab.on {
-  color: var(--ink);
-  font-weight: 700;
-  border-bottom-color: var(--ink);
-}
-
-.count {
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 12px;
-  border: 1px solid currentColor;
-  padding: 0 5px;
-  line-height: 18px;
-}
-
-/* --- 選手タブ(PlayersTab.tsx) --- */
-.players-tab {
-  margin-top: 20px;
-}
-
-.players-tab-away-reason {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  margin-bottom: 12px;
-}
-
-.players-tab-away-reason input {
-  width: auto;
-}
-
-/* --- 次戦案内タブ(NextMatchGuideTab.tsx) --- */
-.guide-empty {
-  border: 1.5px dashed #8c8c8c;
-  padding: 18px 20px;
-  color: var(--muted);
-  margin-top: 20px;
-}
-
-.guide-grid {
-  margin-top: 20px;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
-}
-
-.ncard {
-  border: 1.5px solid var(--ink);
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.ncard-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.ncard-name {
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.ncard-seed {
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 500;
-}
-
-.kv {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  gap: 4px 12px;
-  font-size: 14px;
-  margin: 0;
-}
-
-.kv dt {
-  color: var(--muted);
-  font-size: 12px;
-  margin: 0;
-}
-
-.kv dd {
-  margin: 0;
-}
-
-.tbd-val {
-  color: var(--muted);
-  border-bottom: 1.5px dashed #8c8c8c;
-}
-
 /* タブレットの小さめ幅(縦向き等)向けの調整。 */
 @media (max-width: 760px) {
   .app-content {
@@ -2099,38 +1645,6 @@ label {
   .help-modal {
     width: 96vw;
   }
-
-  .pool-title {
-    font-size: 36px;
-  }
-
-  .pool-stat-grid {
-    flex-basis: 100%;
-  }
-
-  .pool-stat-staff {
-    grid-column: span 1;
-  }
-
-  .next-card-head {
-    min-width: 0;
-  }
-
-  .header-sync-sub {
-    display: none;
-  }
-
-  .tabs {
-    gap: 16px;
-  }
-}
-
-/* ユーザーフィードバック(2026-10-20): 次戦候補モーダルの区画の並びを、
-   セットの編集モーダル(MatchCardEntry.tsx)と同じ間隔に揃える。 */
-.next-match-modal-body {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
 }
 
 /* 008-multi-device-setup: 他の端末に設定を渡す画面・受け取りの画面。 */
@@ -2191,60 +1705,6 @@ label {
   gap: 8px;
 }
 
-/* 010-usability-signifiers(#7): 段階の帯(① 点呼 → ② 注意事項の説明 → ③ 進行)。 */
-.pool-stage-guide {
-  border: 2px solid var(--ink);
-  padding: 10px 12px;
-  margin-bottom: 1rem;
-  background: var(--paper);
-}
-
-.pool-stage-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  list-style: none;
-  margin: 0 0 8px;
-  padding: 0;
-}
-
-.pool-stage-step {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1.5px solid var(--ink);
-  background: var(--paper);
-  color: var(--ink);
-  padding: 4px 10px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.pool-stage-step.done {
-  color: #6b6b6b;
-  border-color: #bdbdbd;
-}
-
-.pool-stage-step.current {
-  background: var(--ink);
-  color: var(--paper);
-}
-
-.pool-stage-num {
-  font-family: "IBM Plex Mono", monospace;
-}
-
-.pool-stage-todo p {
-  margin: 0 0 6px;
-}
-
-.pool-stage-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
 .btn-link {
   all: unset;
   cursor: pointer;
@@ -2254,14 +1714,6 @@ label {
 
 .btn-link:focus-visible {
   outline: 3px solid var(--accent);
-}
-
-.pool-stage-notice {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--ink);
-  max-height: 40vh;
-  overflow-y: auto;
 }
 
 /* 010-usability-signifiers(#2): 予選の最後の対戦の案内。 */
@@ -2295,18 +1747,410 @@ label {
   gap: 12px;
 }
 
-/* 010-usability-signifiers(#7): ブラケットのカードを start.gg に近い小さな
-   2段(選手ごとに1行)にし、上下のスクロールを減らす(BracketBoard.tsx の
-   ROW_HEIGHT 72 に収まる高さ: 選手の行 24px × 2 + 状態の行 16px + 枠)。
-   カード全体が押せる範囲なので、押しやすさはカード単位で保つ。 */
+/* 010-usability-signifiers(#7): 進行画面(specs/010-usability-signifiers/
+   screen-design.md)。今の段階で使うものだけを出す。 */
+.progress-header {
+  position: relative;
+  gap: 8px 12px;
+}
+
+.progress-header h1 {
+  font-size: 24px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.progress-header-count {
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.progress-header .header-nav {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+
+.header-nav button {
+  white-space: nowrap;
+}
+
+.header-menu-backdrop,
+.header-menu-backdrop:hover {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  border: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.header-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% - 4px);
+  z-index: 21;
+  width: 290px;
+  max-width: 100%;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+}
+
+.header-menu button {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+}
+
+.page-head h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.vs {
+  margin: 0 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* 点呼。右下の「?」ボタンが出欠のボタンに重ならないよう下を空ける。 */
+.roll-call,
+.players-page {
+  padding-bottom: 72px;
+}
+
+.roll-call-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 16px;
+  margin-bottom: 10px;
+  font-size: 17px;
+}
+
+.roll-call-head h2 {
+  margin: 0;
+  font-size: 24px;
+}
+
+button.roll-call-all {
+  min-width: 240px;
+  min-height: 52px;
+  margin-bottom: 12px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.roll-call-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+  gap: 0 32px;
+}
+
+.roll-call-list li,
+.players-page li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.roll-call-list li.unknown,
+.players-page li.unknown {
+  background: #fff6bf;
+}
+
+.roll-call-list .seg,
+.players-page .seg {
+  background: var(--paper);
+}
+
+.roll-call-name {
+  flex: 1 1 80px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.players-page {
+  max-width: 860px;
+}
+
+.players-page ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.players-page-away-reason {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+
+.players-page-away-reason input {
+  width: 200px;
+}
+
+.players-page-name {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.players-page-name strong {
+  display: block;
+  font-size: 18px;
+  color: var(--ink);
+}
+
+button.players-page-away {
+  min-width: 140px;
+}
+
+.notice-page,
+.finals-guide {
+  max-width: 720px;
+}
+
+.notice-page {
+  font-size: 18px;
+  line-height: 1.8;
+}
+
+.notice-page h2 {
+  margin: 0 0 8px;
+  font-size: 24px;
+}
+
+button.notice-page-explained {
+  min-width: 240px;
+  min-height: 56px;
+  margin-top: 18px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.finals-guide article {
+  border-top: 1px solid var(--line);
+  padding: 14px 0 20px;
+}
+
+.finals-guide h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.finals-guide-who {
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.finals-guide-message {
+  margin: 8px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.table-strip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.pool-info {
+  max-width: 560px;
+}
+
+.pool-info dl {
+  margin: 0;
+}
+
+.pool-info dl div {
+  display: flex;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.pool-info dt {
+  width: 120px;
+  flex: none;
+  color: var(--muted);
+}
+
+.pool-info dd {
+  margin: 0;
+}
+
+.pool-info .staff-assignment-panel {
+  border: 0;
+  padding: 0;
+  margin: 14px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pool-info .staff-assignment-panel p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* 今やること。1件だけを細い帯で出し、残りは「ほか N 件」で開く。 */
+.next-match-section {
+  border: 0;
+  padding: 0;
+  margin: 0 5px 18px 0;
+}
+
+.next-card {
+  border: 3px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--accent);
+}
+
+.next-card-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 10px 12px 10px 18px;
+}
+
+.next-card-kicker {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.next-card-entrants {
+  flex: 1 1 200px;
+  font-size: 24px;
+  line-height: 1.3;
+  font-weight: 700;
+}
+
+.next-card-main .btn-primary {
+  min-width: 200px;
+  min-height: 52px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.next-card-main .btn-link {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.next-actions-rest {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.next-actions-rest li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 12px 7px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.next-actions-rest button {
+  min-width: 128px;
+}
+
+.next-actions-names {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.next-card-empty {
+  border: 1.5px dashed #767676;
+  padding: 14px 18px;
+  margin: 0;
+}
+
+.blocked-match-note {
+  margin: 10px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 14px;
+}
+
+/* ブラケット。カードの高さは BracketBoard.tsx の CARD_HEIGHT(70px)に
+   合わせる(選手の行24px×2 + 状態の行18px + 枠線)。カード全体が押せる
+   範囲なので、押しやすさはカード単位で保つ。 */
+.bracket-board {
+  gap: 12px;
+}
+
+.bracket-board-side h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.bracket-tree {
+  margin: 0 10px;
+}
+
+.bracket-connector {
+  stroke: #767676;
+  stroke-width: 1.5;
+}
+
+.bracket-tree-matches .match-card {
+  display: block;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  outline: none;
+}
+
+.bracket-tree-matches .match-card-clickable:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bracket-tree-matches .match-card-box {
+  height: 70px;
+}
+
 .bracket-tree-matches .match-card-player {
   height: 24px;
   font-size: 13px;
-}
-
-.bracket-tree-matches .match-card-player-seed {
-  width: 22px;
-  font-size: 10px;
 }
 
 .bracket-tree-matches .match-card-player-score {
@@ -2314,11 +2158,146 @@ label {
 }
 
 .bracket-tree-matches .match-card-meta-row {
-  height: 16px;
-  font-size: 10px;
-  padding: 0 6px;
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  font-size: 12px;
+  line-height: 1.2;
+  padding: 0 7px;
 }
 
-.bracket-tree-matches .match-card-side-id {
-  padding-top: 4px;
+.bracket-tree-matches .match-card-meta-state {
+  margin-left: auto;
+  padding: 0;
+  white-space: nowrap;
+}
+
+.bracket-tree-matches .match-card-stream-badge {
+  margin: 0;
+  padding: 0 4px;
+}
+
+.bracket-tree-matches .match-card-lock {
+  margin-left: 0;
+  width: 20px;
+  height: 16px;
+}
+
+.bracket-tree-matches .match-card-wait .match-card-box {
+  border-style: dashed;
+  border-color: #a0a0a0;
+}
+
+.bracket-tree-matches .match-card-done .match-card-box {
+  background: var(--tint);
+}
+
+.bracket-tree-matches .match-card-blocked .match-card-meta-state {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.bracket-tree-matches .match-card-called .match-card-meta-row {
+  background: var(--accent);
+  color: var(--ink);
+}
+
+.bracket-tree-matches .match-card-in-progress .match-card-meta-row {
+  background: #1a7f37;
+  color: var(--paper);
+}
+
+/* 「今やること」の対戦。黒い太枠のまわりを黄色の点線で囲む。 */
+.bracket-tree-matches .match-card-current-action .match-card-box {
+  border: 3px solid var(--ink);
+}
+
+.bracket-tree-matches .match-card-current-action .match-card-player {
+  height: 22px;
+}
+
+.bracket-tree-matches
+  .match-card-current-action.match-card-next
+  .match-card-meta-row {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.bracket-tree-matches .match-card-current-action::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border: 5px dashed var(--accent);
+  pointer-events: none;
+}
+
+/* 対戦のモーダル(呼び出し・編集)。 */
+.call-match-modal-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+}
+
+.call-match-names {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.4;
+  font-weight: 700;
+}
+
+.call-match-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.call-match-actions button {
+  flex: 1;
+  min-height: 56px;
+  padding: 0 10px;
+  font-size: 15px;
+}
+
+.call-match-actions .btn-primary {
+  flex: 1.4;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.call-match-modal-body .btn-link,
+.match-edit-more-toggle {
+  align-self: flex-start;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.match-edit-more {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.app-modal-body > .score-entry-form {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.btn-link:hover {
+  background: none;
+}
+
+/* スマホ幅でも上部のボタン4つを1行に収める(「本戦案内」が出ても、ほかの
+   ボタンの位置を動かさないため)。 */
+@media (max-width: 760px) {
+  .progress-header .header-nav {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .progress-header .header-nav button {
+    padding: 0 9px;
+    font-size: 13px;
+    gap: 4px;
+  }
 }

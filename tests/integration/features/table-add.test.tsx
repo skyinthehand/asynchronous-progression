@@ -6,6 +6,7 @@ import { MatchCardSchema } from "../../../src/domain/schemas/matchCard.js";
 import { TableChips } from "../../../src/features/pool-progress/TableChips.js";
 import { resetLastKnownStationsForTest } from "../../../src/features/stations/addStation.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { openStateAndTable, selectMenu } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", async (importOriginal) => {
   const actual =
@@ -63,6 +64,7 @@ async function seedPool(tableNumbers: string[]) {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers,
   });
   for (const [id, name] of [
@@ -77,7 +79,6 @@ async function seedPool(tableNumbers: string[]) {
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -92,7 +93,8 @@ async function seedPool(tableNumbers: string[]) {
     entrant2Id: "e2",
     winnerId: null,
     score: null,
-    status: "NOT_STARTED",
+    // 対戦台の追加は、呼び出したあとの編集モーダルから行う。
+    status: "CALLED",
     isLocked: false,
     editHistory: [],
     localOnly: false,
@@ -116,6 +118,7 @@ async function openEditModal(user: ReturnType<typeof userEvent.setup>) {
   if (!card) throw new Error("card not found");
   await user.click(card);
   const heading = await screen.findByRole("heading", { name: "WFの編集" });
+  await openStateAndTable(user);
   return heading.closest(".app-modal") as HTMLElement;
 }
 
@@ -313,7 +316,7 @@ describe("007-add-station-from-picker: adding a table from the match card editor
       stationId: "station-new",
       number: "2",
     });
-    await user.click(await screen.findByRole("button", { name: "今すぐ同期" }));
+    await selectMenu(user, "今すぐ同期");
 
     await waitFor(async () =>
       expect((await getPool())?.pendingStationNumbers).toEqual([]),
@@ -368,15 +371,13 @@ describe("007-add-station-from-picker: adding a table from the match card editor
       expect((await getPool())?.tableNumbers).toEqual(["1"]),
     );
     expect((await getCard())?.tableNumber).toBe("1");
-    // 空き卓の表示も、管理画面で選んだ場合と同様に台数つきになる(US2-2)。
-    await waitFor(() =>
-      expect(
-        document.querySelector(".pool-stat-sub")?.textContent?.trim(),
-      ).toBe("/ 1"),
-    );
+    // 台状況にも、管理画面で選んだ場合と同様に出る(US2-2)。
+    await user.click(within(modal).getByRole("button", { name: "閉じる" }));
+    await user.click(screen.getByRole("button", { name: "台状況" }));
+    expect(screen.getByRole("button", { name: /^卓 1/ })).toBeInTheDocument();
   });
 
-  it("does not offer ＋ 追加 when onAddTable is not given (e.g. NextMatchModal)", async () => {
+  it("does not offer ＋ 追加 when onAddTable is not given (e.g. CallMatchModal)", async () => {
     await seedPool(["1"]);
     const card = await getCard();
     if (!card) throw new Error("card not found");

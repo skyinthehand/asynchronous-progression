@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { skipToResultEntry } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", () => ({
   fetchEventRules: vi.fn().mockResolvedValue("緊急連絡先: 080-1234-5678"),
@@ -65,7 +66,6 @@ async function seedFreshPool() {
     attendanceRecordedAt: null,
     poolFinished: false,
     seed: null,
-    nextMatch: null,
     awayPeriods: [],
   });
   await db.put("entrants", {
@@ -76,7 +76,6 @@ async function seedFreshPool() {
     attendanceRecordedAt: null,
     poolFinished: false,
     seed: null,
-    nextMatch: null,
     awayPeriods: [],
   });
   await db.put("matchCards", {
@@ -110,94 +109,160 @@ async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
 }
 
 /**
- * 010-usability-signifiers(#7): 初めて開いたときのオンボーディングの
- * モーダル(担当者 → 出欠 → 注意事項)は、プールの画面の上部に常に出す
- * 段階の帯(① 点呼 → ② 注意事項の説明 → ③ 進行)に置き換えた。モーダルは
- * 閉じると二度と出ず、どこまで終わったかが画面から分からなかったため。
+ * 010-usability-signifiers(#7): 点呼 → 注意事項の説明 → 進行の順に、今の
+ * 段階で使うものだけを出す(screen-design.md)。
  */
-describe("Pool stage guide (010-usability-signifiers US1)", () => {
+describe("Pool stages (010-usability-signifiers US1)", () => {
   beforeEach(async () => {
     await resetDb();
     await seedFreshPool();
   });
 
-  async function stageGuide() {
-    return (await screen.findByRole("region", {
-      name: "進行の段階",
-    })) as HTMLElement;
+  async function start() {
+    const user = userEvent.setup();
+    render(<App />);
+    await acknowledgeNotice(user);
+    await screen.findByRole("list", { name: "点呼" });
+    return user;
+  }
+
+  async function markAttendance(
+    user: ReturnType<typeof userEvent.setup>,
+    name: string,
+    label: string,
+  ) {
+    await user.click(
+      within(screen.getByRole("group", { name: `${name} の出欠` })).getByRole(
+        "button",
+        { name: label },
+      ),
+    );
+  }
+
+  async function finishStages(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("button", { name: "全員出席にする" }));
+    await user.click(
+      await screen.findByRole("button", { name: "説明しました" }),
+    );
+    return screen.findByRole("region", { name: "今やること" });
   }
 
   it("guides through roll call, briefing and progress in order", async () => {
-    const user = userEvent.setup();
-    render(<App />);
-    await acknowledgeNotice(user);
+    const user = await start();
 
-    // ① 点呼
-    let guide = await stageGuide();
+    // ① 点呼: 出欠の一覧だけを出す。
     expect(
-      within(guide).getByRole("button", { name: /点呼/, current: "step" }),
-    ).toBeInTheDocument();
-    expect(within(guide).getByText(/未確認 2 人/)).toBeInTheDocument();
-    await user.click(within(guide).getByRole("button", { name: "点呼をする" }));
-    for (const name of ["Alice", "Bob"]) {
-      const group = await screen.findByRole("group", {
-        name: `${name} の出欠`,
-      });
-      await user.click(within(group).getByRole("button", { name: "出席" }));
-    }
+      screen.getByRole("heading", { name: "点呼" }).parentElement,
+    ).toHaveTextContent("未確認 2 人");
+    expect(
+      screen.queryByRole("region", { name: "今やること" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "台状況" }),
+    ).not.toBeInTheDocument();
+    await markAttendance(user, "Alice", "出席");
+    await markAttendance(user, "Bob", "出席");
 
-    // ② 注意事項の説明(進行ルールが表示される)
-    guide = await stageGuide();
+    // ② 注意事項の説明
     expect(
-      await within(guide).findByRole("button", {
-        name: /注意事項の説明/,
-        current: "step",
+      await screen.findByRole("heading", {
+        name: "選手に注意事項を説明してください",
       }),
     ).toBeInTheDocument();
-    expect(
-      await within(guide).findByText(/緊急連絡先: 080-1234-5678/),
-    ).toBeInTheDocument();
-    await user.click(
-      within(guide).getByRole("button", { name: "説明しました" }),
-    );
+    expect(screen.getByText(/緊急連絡先: 080-1234-5678/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "説明しました" }));
 
-    // ③ 進行
-    expect(
-      await within(guide).findByRole("button", {
-        name: /進行/,
-        current: "step",
-      }),
-    ).toBeInTheDocument();
+    // ③ 進行: 「今やること」が、呼び出す → 進行中にする → 結果を入力 の順に
+    // 替わる。
+    const panel = await screen.findByRole("region", { name: "今やること" });
     const pool = await (await getDb()).get("pools", "pool-1");
     expect(pool?.noticeExplainedAt).toEqual(expect.any(String));
+    await user.click(
+      within(panel).getByRole("button", { name: "卓を選んで呼び出す" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "呼び出し中にする" }),
+    );
+    await user.click(
+      await within(panel).findByRole("button", { name: "進行中にする" }),
+    );
+    expect(
+      await within(panel).findByRole("button", { name: "結果を入力" }),
+    ).toBeInTheDocument();
+    const card = await (await getDb()).get("matchCards", "card-1");
+    expect(card?.status).toBe("IN_PROGRESS");
   });
 
-  it("can skip straight to progress", async () => {
-    const user = userEvent.setup();
-    render(<App />);
-    await acknowledgeNotice(user);
+  it("marks only the unknown entrants present with 全員出席にする", async () => {
+    const user = await start();
+    await markAttendance(user, "Bob", "欠席");
+    await user.click(screen.getByRole("button", { name: "全員出席にする" }));
+    await screen.findByRole("button", { name: "説明しました" });
 
-    const guide = await stageGuide();
+    const entrants = await (await getDb()).getAll("entrants");
+    expect(
+      Object.fromEntries(entrants.map((e) => [e.name, e.attendance])),
+    ).toEqual({ Alice: "PRESENT", Bob: "ABSENT" });
+  });
+
+  it("does not offer 全員出席にする in 点呼・離席 during progress", async () => {
+    const user = await start();
+    await finishStages(user);
+    await user.click(screen.getByRole("button", { name: "点呼・離席" }));
+    expect(screen.getByRole("list", { name: "選手一覧" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "全員出席にする" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer ways around roll call and briefing in the menu", async () => {
+    const user = await start();
+    await user.click(screen.getByRole("button", { name: "メニュー" }));
+    expect(
+      screen.getByRole("button", { name: "管理画面" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /進行の画面|とばして/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows 本戦案内 with the saved messages once an entrant has finished the pool", async () => {
+    const db = await getDb();
+    const pool = await db.get("pools", "pool-1");
+    const card = await db.get("matchCards", "card-1");
+    const notice = (await db.getAll("notice"))[0];
+    if (!pool || !card || !notice) throw new Error("seed not found");
+    await db.put("pools", { ...pool, bracketType: "SINGLE_ELIMINATION" });
+    await db.put("matchCards", { ...card, bracketSide: "WINNERS" });
+    await db.put("notice", {
+      ...notice,
+      winnersFinalMessage: "本戦は12時からです",
+    });
+
+    const user = await start();
+    const panel = await finishStages(user);
+    expect(
+      screen.queryByRole("button", { name: "本戦案内" }),
+    ).not.toBeInTheDocument();
+
     await user.click(
-      within(guide).getByRole("button", { name: "とばして進行する" }),
+      within(panel).getByRole("button", { name: "卓を選んで呼び出す" }),
+    );
+    await skipToResultEntry(user);
+    await user.click(
+      within(screen.getByRole("group", { name: "Aliceのスコア" })).getByRole(
+        "button",
+        { name: "2" },
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "結果を確定" }));
+    await user.click(
+      await screen.findByRole("button", { name: "確認しました" }),
     );
 
-    expect(
-      await within(guide).findByRole("button", {
-        name: /進行/,
-        current: "step",
-      }),
-    ).toBeInTheDocument();
-    const pool = await (await getDb()).get("pools", "pool-1");
-    expect(pool?.progressStartedAt).toEqual(expect.any(String));
-  });
-
-  it("no longer shows the onboarding modal", async () => {
-    const user = userEvent.setup();
-    render(<App />);
-    await acknowledgeNotice(user);
-
-    await stageGuide();
-    expect(screen.queryByText(/大会開始前の確認/)).not.toBeInTheDocument();
+    // ポップアップを閉じたあとも、読み返せる。
+    await user.click(screen.getByRole("button", { name: "本戦案内" }));
+    expect(screen.getByText("本戦は12時からです")).toBeInTheDocument();
+    expect(screen.getByText("Alice ・ Bob")).toBeInTheDocument();
   });
 });

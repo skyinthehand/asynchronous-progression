@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { skipToResultEntry } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", async (importOriginal) => {
   const actual =
@@ -105,7 +106,6 @@ async function seed({
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -132,6 +132,7 @@ async function confirmResult(
   const li = (await screen.findByText(identifier)).closest("li");
   if (!li) throw new Error(`${identifier} not found`);
   await user.click(li);
+  await skipToResultEntry(user);
   const heading = await screen.findByRole("heading", {
     name: `${identifier}の編集`,
   });

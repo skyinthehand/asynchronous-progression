@@ -10,6 +10,7 @@ import {
 import { NoticeSchema } from "../../../src/domain/schemas/notice.js";
 import { StartggIntegrationConfigSchema } from "../../../src/domain/schemas/startggConfig.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { openAdmin } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", async (importOriginal) => {
   const actual =
@@ -67,6 +68,7 @@ async function seedConfigured() {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers: [],
   });
 }
@@ -84,7 +86,7 @@ function setupHash(now = new Date()): string {
 async function openShareModal(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByText(/進行ルールが設定されていません/);
   await user.click(screen.getByRole("button", { name: "内容を確認しました" }));
-  await user.click(screen.getByRole("button", { name: "管理画面" }));
+  await openAdmin(user);
   await user.click(
     await screen.findByRole("button", { name: "他の端末に設定を渡す" }),
   );
@@ -328,7 +330,7 @@ describe("010-usability-signifiers: sharing the progression rules and messages",
     await user.click(
       await screen.findByRole("button", { name: "内容を確認しました" }),
     );
-    await user.click(screen.getByRole("button", { name: "管理画面" }));
+    await openAdmin(user);
     await user.click(
       await screen.findByRole("button", { name: "他の端末に設定を渡す" }),
     );

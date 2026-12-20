@@ -27,7 +27,6 @@ function entrant(attendance: "UNKNOWN" | "PRESENT" | "ABSENT") {
     attendance,
     attendanceRecordedAt: null,
     poolFinished: false,
-    nextMatch: null,
     awayPeriods: [],
   });
 }

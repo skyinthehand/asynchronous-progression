@@ -12,7 +12,6 @@ function makeEntrant(overrides: Partial<Entrant>): Entrant {
     attendanceRecordedAt: null,
     poolFinished: false,
     seed: null,
-    nextMatch: null,
     awayPeriods: [],
     ...overrides,
   };

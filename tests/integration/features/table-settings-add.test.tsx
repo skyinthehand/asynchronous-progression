@@ -57,6 +57,7 @@ async function seedPool(
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: null,
+    progressStartedAt: new Date().toISOString(),
     tableNumbers,
     pendingStationNumbers,
   });

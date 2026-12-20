@@ -238,6 +238,10 @@ Rules が入力欄に入る。共有した端末にも進行ルールと説明�
 - [X] T038 [US2] src/infra/startgg/operations.ts の`buildReportBracketSetInput`を、`gameData`の代わりに
   `entrant1Score`・`entrant2Score`を送る形にし、出場者を`slotIndex`の順に揃える(契約テストも更新)。
 - [X] T039 [US2] docs/usage.md と本ディレクトリの文書を合わせ、lint・build・test を通す。
+- [X] T040 [US1] 段階ごとに使うものだけを出し、進行の段階に「今やること」を出す(contracts/ui.md)。
+  nextActions.ts・NextActionsPanel.tsx・RollCallList.tsx・OpenCardRequestContext.tsx とテストを追加する。
+- [X] T041 [US1] 進行画面を screen-design.md のとおりに作り直す(contracts/ui.md「進行画面」)。次の対戦相手・卓の
+  自動表示と start.gg からの取得を無くし、テストと docs/usage.md を合わせる。
 - [ ] T036 quickstart.md「画面での確認(試用)」を、ユーザーと相談のうえ行う。start.gg に結果を送る
   確認は**ユーザーの承認を得てから**行う。行えない場合はその旨を報告する。
 

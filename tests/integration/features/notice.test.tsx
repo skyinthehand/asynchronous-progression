@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { selectMenu } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", () => ({
   fetchEventRules: vi.fn().mockRejectedValue(new Error("offline")),
@@ -63,6 +64,19 @@ describe("Notice gate (User Story 1)", () => {
       lastSyncedAt: null,
     });
 
+    await db.put("pools", {
+      id: "1",
+      displayIdentifier: "Pool 1",
+      tournamentSlug: "impact-major-4",
+      eventId: "1",
+      phaseId: "1",
+      className: null,
+      bracketType: "DOUBLE_ELIMINATION",
+      staffName: null,
+      lastSyncedAt: null,
+      progressStartedAt: new Date().toISOString(),
+    });
+
     const user = userEvent.setup();
     render(<App />);
 
@@ -73,9 +87,7 @@ describe("Notice gate (User Story 1)", () => {
     await user.click(
       screen.getByRole("button", { name: "内容を確認しました" }),
     );
-    expect(screen.getByText("予選プール進行")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "進行ルール" }));
+    await selectMenu(user, "注意事項・進行ルール");
     await waitFor(() =>
       expect(
         screen.getAllByText(/遅刻・キャンセルはDiscordまでご連絡ください/)

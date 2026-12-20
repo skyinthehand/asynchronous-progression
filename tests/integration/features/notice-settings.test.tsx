@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { openAdmin } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", async (importOriginal) => {
   const actual =
@@ -53,6 +54,7 @@ async function seed(noticeBody?: string) {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers: [],
   });
   if (noticeBody !== undefined) {
@@ -69,7 +71,7 @@ async function openAdminPanel(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
     await screen.findByRole("button", { name: "内容を確認しました" }),
   );
-  await user.click(screen.getByRole("button", { name: "管理画面" }));
+  await openAdmin(user);
   return (await screen.findByRole("textbox", { name: "進行ルール" })).closest(
     "section",
   ) as HTMLElement;

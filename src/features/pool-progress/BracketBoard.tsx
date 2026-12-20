@@ -15,17 +15,10 @@ interface BracketBoardProps {
   nextCardIds: Set<string>;
   /** デザイン刷新(2026-10-09): 出欠/離席により次戦候補から外れている「保留」の対戦カード。 */
   blockedCardIds: Set<string>;
-  onRecordResult: (matchCardId: string, result: MatchResultSubmission) => void;
+  /** 「今やること」の先頭の対戦(ブラケットの中で囲んで示す)。 */
+  currentActionCardId: string | null;
   tableNumbers: string[];
-  onAssignTable: (
-    matchCardId: string,
-    tableNumber: string | null,
-  ) => Promise<boolean>;
-  onSetInProgress: (matchCardId: string) => void;
-  /** artifact更新(2026-10-17): 「進行中にする」操作の取り消し。 */
-  onSetNotStarted: (matchCardId: string) => void;
-  /** ユーザーフィードバック(2026-11-08): 対戦を「呼び出し中」にする。 */
-  onSetCalled: (matchCardId: string) => void;
+  onOpenCard: (matchCardId: string) => void;
   /** プレビューモード中はカードをタップしても編集モーダルを開かない。 */
   readOnly?: boolean;
 }
@@ -55,36 +48,24 @@ interface BracketBoardProps {
  * bracketLayout.ts側で「出場元カード2枚の位置の平均」として計算される
  * ため、ROW_HEIGHTの値はどのラウンド数でも比例したツリー形状になる。
  */
-const COLUMN_WIDTH = 220;
-const COLUMN_GAP = 32;
+// タブレット横向き(幅1024px)で、8人のダブルエリミの4列が横スクロールなしで
+// 収まる幅。
+const COLUMN_WIDTH = 208;
+const COLUMN_GAP = 28;
 // 010-usability-signifiers(#7): カードを start.gg に近い小さな形にし、上下の
-// スクロール量を半分以下にするため 160 → 72 にした(カードの高さは約68px)。
-export const ROW_HEIGHT = 72;
-const HEADER_HEIGHT = 24;
+// スクロール量を半分以下にする。カードの高さ70px(global.cssの選手の行24px×2+
+// 状態の行18px+枠線)に、先頭の対戦を囲む点線が隣に掛からない余白を足す。
+const CARD_HEIGHT = 70;
+export const ROW_HEIGHT = 80;
+// 先頭の対戦を囲む点線(カードの外側に8px)が切れないようにする余白。
+const EDGE = 10;
 
 function sideLabel(side: BracketSide) {
-  return side === "WINNERS" ? "Winners" : "Losers";
+  return side === "WINNERS" ? "勝者側" : "敗者側";
 }
 
 function columnLeft(roundIndex: number) {
   return roundIndex * (COLUMN_WIDTH + COLUMN_GAP);
-}
-
-/**
- * startggの本家ラウンド見出し(例: "Winners Quarter-Final")に倣い、最終
- * ラウンドから数えた位置でFinal/Semi-Final/Quarter-Finalの呼称を割り当てる。
- */
-function roundLabel(
-  side: BracketSide,
-  roundIndex: number,
-  totalRounds: number,
-) {
-  const prefix = sideLabel(side);
-  const remaining = totalRounds - 1 - roundIndex;
-  if (remaining === 0) return `${prefix} Final`;
-  if (remaining === 1) return `${prefix} Semi-Final`;
-  if (remaining === 2) return `${prefix} Quarter-Final`;
-  return `${prefix} Round ${roundIndex + 1}`;
 }
 
 /**
@@ -125,13 +106,10 @@ function BracketSidePanel({
   entrantById,
   nextCardIds,
   blockedCardIds,
-  onRecordResult,
+  currentActionCardId,
   tableNumbers,
   matchCards,
-  onAssignTable,
-  onSetInProgress,
-  onSetNotStarted,
-  onSetCalled,
+  onOpenCard,
   readOnly,
 }: BracketSidePanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -156,7 +134,7 @@ function BracketSidePanel({
   const totalWidth =
     layout.rounds.length * COLUMN_WIDTH +
     (layout.rounds.length - 1) * COLUMN_GAP;
-  const totalHeight = HEADER_HEIGHT + (maxSlot + 1) * ROW_HEIGHT;
+  const totalHeight = EDGE + (maxSlot + 1) * ROW_HEIGHT;
 
   return (
     <div className="bracket-board-side">
@@ -187,12 +165,9 @@ function BracketSidePanel({
             {layout.connectors.map((connector) => {
               const x1 = columnLeft(connector.fromRoundIndex) + COLUMN_WIDTH;
               const y1 =
-                HEADER_HEIGHT +
-                connector.fromSlot * ROW_HEIGHT +
-                ROW_HEIGHT / 2;
+                EDGE + connector.fromSlot * ROW_HEIGHT + CARD_HEIGHT / 2;
               const x2 = columnLeft(connector.toRoundIndex);
-              const y2 =
-                HEADER_HEIGHT + connector.toSlot * ROW_HEIGHT + ROW_HEIGHT / 2;
+              const y2 = EDGE + connector.toSlot * ROW_HEIGHT + CARD_HEIGHT / 2;
               return (
                 <path
                   key={`${connector.fromMatchId}-${connector.toMatchId}`}
@@ -203,18 +178,6 @@ function BracketSidePanel({
               );
             })}
           </svg>
-          {layout.rounds.map((round, roundIndex) => (
-            <div
-              className="bracket-tree-round-label"
-              key={round}
-              style={{
-                left: columnLeft(roundIndex),
-                width: COLUMN_WIDTH,
-              }}
-            >
-              {roundLabel(layout.side, roundIndex, layout.rounds.length)}
-            </div>
-          ))}
           <ul className="bracket-tree-matches">
             {layout.rounds.flatMap((round, roundIndex) =>
               (layout.matchesByRound.get(round) ?? []).map((match) => {
@@ -225,18 +188,15 @@ function BracketSidePanel({
                     entrantById={entrantById}
                     isNext={nextCardIds.has(match.card.id)}
                     isBlocked={blockedCardIds.has(match.card.id)}
-                    onRecordResult={onRecordResult}
+                    isCurrentAction={match.card.id === currentActionCardId}
                     tableNumbers={tableNumbers}
                     matchCards={matchCards}
-                    onAssignTable={onAssignTable}
-                    onSetInProgress={onSetInProgress}
-                    onSetNotStarted={onSetNotStarted}
-                    onSetCalled={onSetCalled}
+                    onOpenCard={onOpenCard}
                     readOnly={readOnly}
                     style={{
                       position: "absolute",
                       left: columnLeft(roundIndex),
-                      top: HEADER_HEIGHT + match.slot * ROW_HEIGHT,
+                      top: EDGE + match.slot * ROW_HEIGHT,
                       width: COLUMN_WIDTH,
                     }}
                   />
