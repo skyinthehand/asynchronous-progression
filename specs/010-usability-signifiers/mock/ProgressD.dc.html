@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ブラケットの上に今やること 進行の途中から</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&amp;family=IBM+Plex+Sans+JP:wght@400;500;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#000}a:hover{color:#595959}
+button:focus-visible,input:focus-visible{outline:3px solid #ffd400;outline-offset:2px}
+button:disabled{cursor:not-allowed}
+</style>
+</helmet>
+<div style="min-height:100vh;background:#fff;color:#000;font-family:'IBM Plex Sans JP',system-ui,sans-serif;font-size:16px;line-height:1.5">
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;background:#000;color:#fff;padding:0 24px;font-size:13px;min-height:44px"><span style="background:#ffd400;color:#000;font-weight:700;padding:1px 8px">モック</span><span style="flex:1">選手名は仮のものです。start.gg にはつながりません。</span><button type="button" onClick="{{ reset }}" style="min-height:44px;background:none;border:0;color:#fff;text-decoration:underline;font:500 13px 'IBM Plex Sans JP',sans-serif;cursor:pointer">最初からやり直す</button></div>
+<div style="max-width:1360px;margin:0 auto;padding:0 24px 40px">
+<div style="position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:8px 0;border-bottom:2px solid #000">
+ <h1 style="margin:0;font-size:24px;line-height:1.1;font-weight:700;white-space:nowrap">Pool 1</h1>
+ <sc-if value="{{ isP }}" hint-placeholder-val="{{ true }}"><span style="font-size:15px;white-space:nowrap">{{ doneCount }} / 13 完了</span></sc-if>
+ <span style="flex:1;min-height:44px"></span>
+ <sc-if value="{{ hasGuide }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ goGuide }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#000">本戦案内</button></sc-if>
+ <div style="margin-left:auto;display:flex;gap:10px">
+ <sc-if value="{{ isP }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ goPlayers }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#000">点呼・離席</button><button type="button" onClick="{{ goTables }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#000">台状況</button></sc-if>
+ <button type="button" aria-expanded="{{ menuOpen }}" onClick="{{ toggleMenu }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#000">メニュー <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 4l4 4 4-4"></path></svg></button></div>
+ <sc-if value="{{ menuOpen }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="メニューを閉じる" onClick="{{ toggleMenu }}" style="position:fixed;inset:0;z-index:1;border:0;background:transparent;cursor:default"></button>
+ <div style="position:absolute;right:0;top:calc(100% - 4px);z-index:2;width:290px;max-width:100%;background:#fff;border:2px solid #000"><sc-for list="{{ menu }}" as="i" hint-placeholder-count="8"><button type="button" disabled="{{ i.dis }}" onClick="{{ i.go }}" style="display:block;width:100%;min-height:48px;padding:0 16px;border:0;border-bottom:1px solid #e6e6e6;background:#fff;color:{{ i.fg }};text-align:left;font:500 15px 'IBM Plex Sans JP',sans-serif;cursor:pointer">{{ i.label }}</button></sc-for></div></sc-if>
+</div>
+<sc-if value="{{ inRoll }}" hint-placeholder-val="{{ true }}"><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;margin:18px 0 10px"><h2 style="margin:0;font-size:24px">点呼</h2><span style="font-size:17px">未確認 <b>{{ unknownCount }}</b> 人</span></div></sc-if>
+<sc-if value="{{ isPage }}" hint-placeholder-val="{{ false }}"><div style="padding-top:18px"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:14px"><button type="button" onClick="{{ backToStage }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#000">{{ backLabel }}</button><h2 style="margin:0;font-size:22px">{{ pageTitle }}</h2></div></div></sc-if>
+<sc-if value="{{ canAll }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ allHere }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#000;color:#fff;min-height:52px;min-width:240px;margin-bottom:12px;font-size:16px;font-weight:700">全員出席にする</button></sc-if>
+<sc-if value="{{ vRoll }}" hint-placeholder-val="{{ true }}"><div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(min(100%, 400px), 1fr));gap:0 32px"><sc-for list="{{ players }}" as="p" hint-placeholder-count="8"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:9px 10px;border-bottom:1px solid #cfcfcf;background:{{ p.bg }}"><b style="flex:1 1 80px;font-size:18px">{{ p.name }}</b><div role="group" aria-label="{{ p.name }} の出欠" style="display:inline-flex;border:1.5px solid #000;background:#fff"><sc-for list="{{ p.opts }}" as="o" hint-placeholder-count="3"><button type="button" aria-pressed="{{ o.on }}" onClick="{{ o.set }}" style="min-height:44px;padding:0 10px;border:0;background:{{ o.bg }};color:{{ o.fg }};font:600 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer">{{ o.label }}</button></sc-for></div></div></sc-for></div></sc-if>
+<sc-if value="{{ vBrief }}" hint-placeholder-val="{{ false }}"><div style="max-width:720px">
+ <sc-if value="{{ inBrief }}" hint-placeholder-val="{{ true }}"><h2 style="margin:18px 0 8px;font-size:24px">選手に注意事項を説明してください</h2></sc-if>
+ <ul style="margin:0;padding-left:22px;font-size:18px;line-height:1.8"><li>呼び出しから5分たっても来ないときは失格になります</li><li>席を離れるときは、進行担当者に声をかけてください</li><li>試合が終わったら、2人そろって結果を報告してください</li></ul>
+ <sc-if value="{{ inBrief }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ explained }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#000;color:#fff;min-height:56px;min-width:240px;margin-top:18px;font-size:17px;font-weight:700">説明しました</button></sc-if></div></sc-if>
+<sc-if value="{{ vTables }}" hint-placeholder-val="{{ false }}"><div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(200px, 1fr));gap:10px"><sc-for list="{{ tables }}" as="t" hint-placeholder-count="4"><button type="button" onClick="{{ t.tap }}" disabled="{{ t.dis }}" style="min-height:72px;padding:8px 12px;border:1.5px {{ t.ls }} #000;background:{{ t.bg }};color:#000;text-align:left;font:500 14px/1.5 'IBM Plex Sans JP',sans-serif;cursor:pointer;min-width:0"><b>卓 {{ t.no }}</b><br>{{ t.sub }}</button></sc-for></div></sc-if>
+<sc-if value="{{ vGuide }}" hint-placeholder-val="{{ false }}"><div style="max-width:720px"><sc-for list="{{ notices }}" as="g" hint-placeholder-count="2"><div style="border-top:1px solid #cfcfcf;padding:14px 0 20px"><h3 style="margin:0;font-size:17px">{{ g.title }}</h3><div style="font-size:15px;color:#595959">{{ g.who }}</div><p style="margin:8px 0 0;font-size:22px;font-weight:700;line-height:1.6">{{ g.text }}</p></div></sc-for></div></sc-if>
+<sc-if value="{{ vInfo }}" hint-placeholder-val="{{ false }}"><div style="max-width:560px;font-size:16px"><sc-for list="{{ info }}" as="i" hint-placeholder-count="5"><div style="display:flex;gap:16px;padding:9px 0;border-bottom:1px solid #cfcfcf"><span style="width:120px;color:#595959">{{ i.k }}</span><span>{{ i.v }}</span></div></sc-for>
+ <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px"><input aria-label="担当者名" value="{{ staffInput }}" onChange="{{ setStaffInput }}" placeholder="担当者名" style="min-height:44px;border:1.5px solid #000;border-radius:0;padding:0 10px;font:15px 'IBM Plex Sans JP',sans-serif;min-width:0;width:200px"><button type="button" onClick="{{ saveStaff }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#000">担当者を記録</button></div></div></sc-if><sc-if value="{{ vPlayers }}" hint-placeholder-val="{{ false }}"><div style="max-width:860px"><label style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:15px;margin-bottom:8px">離席理由(任意) <input value="{{ reason }}" onChange="{{ setReason }}" placeholder="例: トイレ" style="min-height:44px;border:1.5px solid #000;border-radius:0;padding:0 10px;font:15px 'IBM Plex Sans JP',sans-serif;min-width:0;width:200px"></label>
+ <sc-for list="{{ players }}" as="p" hint-placeholder-count="8"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 10px;border-top:1px solid #cfcfcf;background:{{ p.bg }}"><div style="flex:1 1 160px;min-width:0"><b style="font-size:18px">{{ p.name }}</b><div style="font-size:13px;color:#595959">{{ p.status }}</div></div><div role="group" aria-label="{{ p.name }} の出欠" style="display:inline-flex;border:1.5px solid #000;background:#fff"><sc-for list="{{ p.opts }}" as="o" hint-placeholder-count="3"><button type="button" aria-pressed="{{ o.on }}" onClick="{{ o.set }}" style="min-height:44px;padding:0 10px;border:0;background:{{ o.bg }};color:{{ o.fg }};font:600 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer">{{ o.label }}</button></sc-for></div><button type="button" onClick="{{ p.toggleAway }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:140px;background:#fff;color:{{ p.ac }};border-color:{{ p.ac }}">{{ p.awayLabel }}</button></div></sc-for></div></sc-if><sc-if value="{{ vProg }}" hint-placeholder-val="{{ true }}"><sc-if value="{{ noAction }}" hint-placeholder-val="{{ false }}"><p style="margin:14px 0;border:1.5px dashed #767676;padding:14px 18px;font-size:16px">{{ emptyText }}</p></sc-if>
+<sc-if value="{{ hasAction }}" hint-placeholder-val="{{ true }}"><div style="border:3px solid #000;box-shadow:5px 5px 0 #ffd400;margin:14px 5px 18px 0">
+ <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:10px 12px 10px 18px"><span style="font-size:14px;font-weight:700">今やること</span><span style="flex:1 1 200px;font-size:24px;line-height:1.3;font-weight:700">{{ first.n1 }} <span style="margin:0 6px;font-size:14px;font-weight:500;color:#595959">vs</span> {{ first.n2 }}</span><button type="button" onClick="{{ first.run }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#000;color:#fff;min-height:52px;min-width:200px;font-size:16px;font-weight:700">{{ first.label }}</button>
+ <sc-if value="{{ hasRest }}" hint-placeholder-val="{{ true }}"><button type="button" aria-expanded="{{ restOpen }}" onClick="{{ toggleRest }}" style="min-height:44px;background:none;border:0;padding:0 4px;font:500 13px 'IBM Plex Sans JP',sans-serif;text-decoration:underline;cursor:pointer;color:#000">{{ restLabel }}</button></sc-if></div>
+ <sc-if value="{{ restOpen }}" hint-placeholder-val="{{ false }}"><sc-for list="{{ rest }}" as="a" hint-placeholder-count="2"><div style="display:flex;align-items:center;gap:12px;padding:7px 12px 7px 18px;border-top:1px solid #cfcfcf"><span style="flex:1;min-width:0;font-size:17px;font-weight:700">{{ a.n1 }} <span style="margin:0 6px;font-size:14px;font-weight:500;color:#595959">vs</span> {{ a.n2 }}</span><button type="button" onClick="{{ a.run }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#000;min-width:128px">{{ a.label }}</button></div></sc-for></sc-if></div></sc-if>
+<div style="overflow-x:auto;padding:0 8px 72px"><div style="min-width:720px">
+<div style="font-size:12px;color:#595959;font-weight:500;margin-bottom:4px">勝者側</div>
+<div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:26px"><sc-for list="{{ wcols }}" as="c" hint-placeholder-count="3"><div style="display:flex;flex-direction:column;justify-content:space-around;gap:8px;position:relative;height:{{ c.h }};min-width:0"><svg aria-hidden="true" width="26" height="{{ c.hn }}" style="position:absolute;left:-26px;top:0;pointer-events:none" fill="none" stroke="#767676" stroke-width="1.5"><path d="{{ c.path }}"></path></svg>
+<sc-for list="{{ c.ms }}" as="m" hint-placeholder-count="2"><button type="button" onClick="{{ m.tap }}" aria-label="{{ m.aria }}" style="display:block;width:100%;padding:0;position:relative;border:{{ m.bd }};background:{{ m.bg }};color:#000;text-align:left;font:500 13px/1.3 'IBM Plex Sans JP',sans-serif;cursor:pointer">
+<span style="display:flex;justify-content:space-between;padding:3px 7px;font-weight:{{ m.w1 }}"><span>{{ m.n1 }}</span><span>{{ m.s1 }}</span></span>
+<span style="display:flex;justify-content:space-between;padding:3px 7px;border-top:1px solid #cfcfcf;font-weight:{{ m.w2 }}"><span>{{ m.n2 }}</span><span>{{ m.s2 }}</span></span>
+<span style="display:flex;justify-content:space-between;padding:1px 7px;border-top:1px solid #cfcfcf;font-size:12px;color:{{ m.mc }};background:{{ m.mb }}"><span>{{ m.id }}</span><span>{{ m.meta }}</span></span>
+<sc-if value="{{ m.hot }}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="position:absolute;inset:-10px;border:5px dashed #ffd400;pointer-events:none"></span></sc-if></button></sc-for></div></sc-for></div>
+<div style="font-size:12px;color:#595959;font-weight:500;margin:12px 0 4px">敗者側</div>
+<div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:26px"><sc-for list="{{ lcols }}" as="c" hint-placeholder-count="4"><div style="display:flex;flex-direction:column;justify-content:space-around;gap:8px;position:relative;height:{{ c.h }};min-width:0"><svg aria-hidden="true" width="26" height="{{ c.hn }}" style="position:absolute;left:-26px;top:0;pointer-events:none" fill="none" stroke="#767676" stroke-width="1.5"><path d="{{ c.path }}"></path></svg>
+<sc-for list="{{ c.ms }}" as="m" hint-placeholder-count="2"><button type="button" onClick="{{ m.tap }}" aria-label="{{ m.aria }}" style="display:block;width:100%;padding:0;position:relative;border:{{ m.bd }};background:{{ m.bg }};color:#000;text-align:left;font:500 13px/1.3 'IBM Plex Sans JP',sans-serif;cursor:pointer">
+<span style="display:flex;justify-content:space-between;padding:3px 7px;font-weight:{{ m.w1 }}"><span>{{ m.n1 }}</span><span>{{ m.s1 }}</span></span>
+<span style="display:flex;justify-content:space-between;padding:3px 7px;border-top:1px solid #cfcfcf;font-weight:{{ m.w2 }}"><span>{{ m.n2 }}</span><span>{{ m.s2 }}</span></span>
+<span style="display:flex;justify-content:space-between;padding:1px 7px;border-top:1px solid #cfcfcf;font-size:12px;color:{{ m.mc }};background:{{ m.mb }}"><span>{{ m.id }}</span><span>{{ m.meta }}</span></span>
+<sc-if value="{{ m.hot }}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="position:absolute;inset:-10px;border:5px dashed #ffd400;pointer-events:none"></span></sc-if></button></sc-for></div></sc-for></div>
+</div></div><sc-for list="{{ blocked }}" as="k" hint-placeholder-count="0"><p style="margin:0 0 8px;font-size:14px"><b style="color:#c8102e">保留</b>　{{ k.id }} は {{ k.reason }} のため開始できません</p></sc-for></sc-if></div><sc-if value="{{ modalOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;justify-content:center;align-items:flex-start;padding:32px 16px;overflow:auto">
+<div role="dialog" aria-modal="true" aria-label="{{ mTitle }}" style="background:#fff;border:2px solid #000;width:560px;max-width:100%">
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 20px;border-bottom:2px solid #000"><h2 style="margin:0;font-size:21px">{{ mTitle }}</h2><button type="button" onClick="{{ close }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#000">閉じる</button></div>
+ <div style="padding:16px 20px 20px;display:flex;flex-direction:column;gap:14px">
+ <sc-if value="{{ mRules }}" hint-placeholder-val="{{ false }}"><ul style="margin:0;padding-left:22px;font-size:15px;line-height:1.8"><li>呼び出しから5分たっても来ないときは失格になります</li><li>席を離れるときは、進行担当者に声をかけてください</li><li>試合が終わったら、2人そろって結果を報告してください</li></ul></sc-if>
+ <sc-if value="{{ mFinal }}" hint-placeholder-val="{{ false }}"><p style="margin:0;font-size:17px">{{ finalText }}</p><button type="button" onClick="{{ close }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#000;color:#fff">確認しました</button></sc-if>
+ <sc-if value="{{ mCall }}" hint-placeholder-val="{{ false }}"><div><div style="font-size:26px;font-weight:700;line-height:1.4">{{ mN1 }} <span style="margin:0 6px;font-size:14px;font-weight:500;color:#595959">vs</span> {{ mN2 }}</div></div>
+  <sc-for list="{{ awayNotes }}" as="w" hint-placeholder-count="0"><p role="alert" style="margin:0;border:1.5px solid #c8102e;padding:8px 12px;color:#c8102e;font-weight:700">{{ w.text }}</p></sc-for></sc-if>
+ <sc-if value="{{ mNames }}" hint-placeholder-val="{{ false }}"><div style="order:-5;font-size:26px;font-weight:700;line-height:1.4">{{ mN1 }} <span style="margin:0 6px;font-size:14px;font-weight:500;color:#595959">vs</span> {{ mN2 }}</div></sc-if>
+ <sc-if value="{{ mPend }}" hint-placeholder-val="{{ false }}"><p style="margin:0">対戦者がまだ確定していません。前の対戦の結果入力を待っています。</p></sc-if>
+ <sc-if value="{{ mScore }}" hint-placeholder-val="{{ false }}">  <sc-for list="{{ mScores }}" as="r" hint-placeholder-count="2"><div><b style="font-size:20px">{{ r.name }}</b> <span style="font-size:13px;font-weight:700">{{ r.win }}</span><div role="group" aria-label="{{ r.name }}のスコア" style="display:grid;grid-template-columns:repeat(6, minmax(0, 1fr));border:1.5px solid #000;margin-top:4px"><sc-for list="{{ r.opts }}" as="o" hint-placeholder-count="6"><button type="button" aria-pressed="{{ o.on }}" onClick="{{ o.set }}" style="min-height:56px;border:0;border-right:1px solid #cfcfcf;background:{{ o.bg }};color:{{ o.fg }};font:600 19px 'IBM Plex Mono',monospace;cursor:pointer">{{ o.label }}</button></sc-for></div></div></sc-for>
+  <sc-if value="{{ mErr }}" hint-placeholder-val="{{ false }}"><p role="alert" style="margin:0;color:#c8102e;font-weight:700">{{ errText }}</p></sc-if>
+  <button type="button" onClick="{{ confirm }}" disabled="{{ cantConfirm }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:56px;font-size:17px;font-weight:700;background:{{ cbg }};color:{{ cfg }}">{{ confirmLabel }}</button></sc-if>
+ <sc-if value="{{ mMore }}" hint-placeholder-val="{{ false }}"><button type="button" aria-expanded="{{ moreOpen }}" onClick="{{ toggleMore }}" style="min-height:44px;background:none;border:0;padding:0 4px;font:500 13px 'IBM Plex Sans JP',sans-serif;text-decoration:underline;cursor:pointer;color:#000;align-self:flex-start;order:{{ o1 }}">{{ moreLabel }}</button></sc-if>
+ <sc-if value="{{ mState }}" hint-placeholder-val="{{ false }}"><div style="order:{{ o3 }}"><div style="font-size:12px;color:#595959;font-weight:500;margin-bottom:4px">状態</div><div role="group" aria-label="状態" style="display:flex;flex-wrap:wrap;gap:6px"><sc-for list="{{ mStates }}" as="t" hint-placeholder-count="3"><button type="button" aria-pressed="{{ t.on }}" disabled="{{ t.dis }}" onClick="{{ t.set }}" style="min-height:44px;min-width:50px;padding:0 12px;border:1.5px solid {{ t.bd }};background:{{ t.bg }};color:{{ t.fg }};font:600 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer">{{ t.label }}</button></sc-for></div></div></sc-if>
+ <sc-if value="{{ mTab }}" hint-placeholder-val="{{ false }}"><div style="order:{{ o4 }}"><div style="font-size:12px;color:#595959;font-weight:500;margin-bottom:4px">対戦台</div><div style="display:flex;flex-wrap:wrap;gap:6px"><sc-for list="{{ mTables }}" as="t" hint-placeholder-count="5"><button type="button" aria-pressed="{{ t.on }}" disabled="{{ t.dis }}" onClick="{{ t.set }}" style="min-height:44px;min-width:50px;padding:0 12px;border:1.5px solid {{ t.bd }};background:{{ t.bg }};color:{{ t.fg }};font:600 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer">{{ t.label }}</button></sc-for><sc-if value="{{ mEdit }}" hint-placeholder-val="{{ false }}"><button type="button" aria-expanded="{{ adding }}" onClick="{{ toggleAdd }}" style="min-height:44px;padding:0 12px;border:1.5px dashed #000;background:#fff;color:#000;font:600 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer">＋ 追加</button></sc-if></div>
+  <sc-if value="{{ adding }}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:14px"><label style="display:inline-flex;align-items:center;gap:8px">追加する対戦台の番号 <input inputmode="numeric" value="{{ addValue }}" onChange="{{ setAdd }}" style="min-height:44px;border:1.5px solid #000;border-radius:0;padding:0 10px;font:15px 'IBM Plex Sans JP',sans-serif;min-width:0;width:70px"></label><button type="button" onClick="{{ doAdd }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#000">追加</button><button type="button" onClick="{{ toggleAdd }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#000">キャンセル</button></div></sc-if></div></sc-if>
+ <sc-if value="{{ mNote }}" hint-placeholder-val="{{ false }}"><p style="order:{{ o2 }};margin:0;font-size:13px;color:#595959">{{ noteText }}</p></sc-if>
+ <sc-if value="{{ mCall }}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:10px"><button type="button" onClick="{{ doStart }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#000;color:#fff;flex:1.4;min-height:56px;padding:0 10px;font-size:17px;font-weight:700">進行中にする</button><button type="button" onClick="{{ doCall }}" style="min-height:44px;padding:0 16px;border:1.5px solid #000;border-radius:0;font:500 14px 'IBM Plex Sans JP',sans-serif;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#fff;color:#000;flex:1;min-height:56px;padding:0 10px;font-size:15px">呼び出し中にする</button></div><button type="button" onClick="{{ toEdit }}" style="min-height:44px;background:none;border:0;padding:0 4px;font:500 13px 'IBM Plex Sans JP',sans-serif;text-decoration:underline;cursor:pointer;color:#000;align-self:flex-start">呼び出さずに結果を入力する</button></sc-if>
+ </div></div></div></sc-if></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1024,"height":768}}'>
+const MID=true;
+const NAMES=['あおい','ミナト','Kaze','レン','Tofu','ハル','Sora','ヒナ'];
+const SRC={E:['wA','wB'],F:['wC','wD'],G:['wE','wF'],H:['lA','lB'],I:['lC','lD'],J:['lF','wH'],K:['lE','wI'],L:['wJ','wK'],M:['lG','wL']};
+const ORDER=['A','B','C','D','H','I','E','F','J','K','L','G','M'];
+const MSG={'勝者側':'(例)特典を渡すため、進行本部にお越しください。','敗者側':'(例)本戦の開始時刻を、進行本部で確認してください。'};
+const now=()=>{const d=new Date();return d.getHours()+':'+String(d.getMinutes()).padStart(2,'0');};
+function fresh(){
+ const m={};ORDER.forEach((id)=>{m[id]={st:'N',t:null,s:null};});
+ [['A',0,7],['B',3,4],['C',1,6],['D',2,5]].forEach(([id,a,b])=>{m[id].p=[a,b];});
+ if(MID){Object.assign(m.A,{st:'D',s:['3','1']});Object.assign(m.B,{st:'D',s:['0','3']});Object.assign(m.C,{st:'P',t:1});Object.assign(m.D,{st:'C',t:2});}
+ return {m,att:NAMES.map(()=>MID?'出席':'未確認'),away:NAMES.map(()=>null),reason:'',tables:[1,2,3,4],staff:'',staffInput:'',said:MID,started:MID,page:null,menu:false,more:false,rest:false,modal:null,final:null,add:null};
+}
+const winOf=(r)=>{const a=r[0]||'0',b=r[1]||'0';if(a===b)return -1;if(a==='DQ')return 1;if(b==='DQ')return 0;if(a==='W')return 0;if(b==='W')return 1;return Number(a)>Number(b)?0:1;};
+function who(m,id,i){const x=m[id];if(x.p)return x.p[i];const s=SRC[id][i],f=m[s[1]];if(f.st!=='D')return null;const w=winOf(f.s);return who(m,s[1],s[0]==='w'?w:1-w);}
+const label=(m,id,i)=>{const p=who(m,id,i);if(p!==null)return NAMES[p];const s=SRC[id][i];return s[1]+(s[0]==='w'?'の勝者':'の敗者');};
+const ready=(m,id)=>who(m,id,0)!==null&&who(m,id,1)!==null;
+const inUse=(x)=>x.st==='C'||x.st==='P';
+const occ=(S,t,not)=>ORDER.find((id)=>id!==not&&S.m[id].t===t&&inUse(S.m[id]));
+const hasAway=(S,id)=>[0,1].some((i)=>S.away[who(S.m,id,i)]);
+function suggest(S){
+ const p=ORDER.filter((id)=>S.m[id].st==='N'&&ready(S.m,id)),q=[...p.filter((id)=>!hasAway(S,id)),...p.filter((id)=>hasAway(S,id))];
+ return S.tables.filter((t)=>!occ(S,t)).slice(0,q.length).map((t,i)=>({id:q[i],t}));
+}
+const locked=(m,id)=>m[id].st==='D'&&ORDER.some((o)=>SRC[o]&&SRC[o].some((s)=>s[1]===id)&&m[o].st!=='N');
+class Component extends DCLogic{
+ constructor(props){super(props);this.state=fresh();}
+ renderVals(){
+  const S=this.state,m=S.m,BK='#000',WH='#fff',M=S.modal;
+  const sel=(on)=>({on,bg:on?BK:WH,fg:on?WH:BK});
+  const set=(f)=>this.setState(f);
+  const upd=(id,ch)=>set((s)=>({m:{...s.m,[id]:{...s.m[id],...ch}}}));
+  const unk=S.att.filter((a)=>a==='未確認').length,done=ORDER.filter((id)=>m[id].st==='D').length;
+  const LB={R:'点呼',B:'注意事項の説明',P:'進行'},K=['R','B','P'];
+  const stage=ORDER.some((id)=>m[id].st!=='N')||S.started?'P':unk?'R':S.said?'P':'B';
+  const page=S.page,view=page||stage,si=K.indexOf(stage);
+  const sg=suggest(S),top=sg[0],ids=sg.map((x)=>x.id);
+  const openCard=(id)=>{if(m[id].st==='N'&&ready(m,id))set({modal:{k:'call',id,t:m[id].t&&!occ(S,m[id].t,id)?m[id].t:null}});else if(!locked(m,id))set({modal:{k:'edit',id,s:m[id].s||[null,null],early:m[id].st==='N'},more:false,add:null});};
+  const openCall=()=>set({modal:{k:'call',t:null}});
+  const nm=(id)=>({id,n1:label(m,id,0),n2:label(m,id,1),where:'卓 '+(m[id].t||'—')});
+  const byT=(a,b)=>(m[a].t||99)-(m[b].t||99),pre=(id)=>m[id].t?'卓 '+m[id].t+': ':'';
+  let acts=[...ORDER.filter((id)=>m[id].st==='C').sort(byT).map((id)=>({...nm(id),label:'進行中にする',guide:pre(id)+'選手がそろったら「進行中にする」を押してください。',run:()=>upd(id,{st:'P'})})),
+   ...ORDER.filter((id)=>m[id].st==='P').sort(byT).map((id)=>({...nm(id),label:'結果を入力',guide:pre(id)+'対戦が終わったら、結果を入力してください。',run:()=>openCard(id)}))];
+  if(top){const c={...nm(top.id),where:'次',label:'卓を選んで呼び出す',guide:'空いている卓に、次の対戦を呼び出してください。',run:openCall};acts=hasAway(S,top.id)?[...acts,c]:[c,...acts];}
+  const ST={N:'',C:'呼び出し中',P:'進行中',D:'完了'};
+  const why=(p)=>S.away[p]?NAMES[p]+'（離席中）':S.att[p]==='欠席'?NAMES[p]+'（欠席）':'';
+  const blocked=ORDER.filter((id)=>m[id].st==='N'&&ready(m,id)&&!ids.includes(id)).map((id)=>({id,reason:[0,1].map((i)=>why(who(m,id,i))).filter(Boolean).join('・')})).filter((x)=>x.reason);
+  const hot=acts.length?acts[0].id:null;const mk=(id)=>{const h=id===hot,y=m[id],v=y.st==='D'?winOf(y.s):-1,nx=ids.includes(id),bl=blocked.some((b)=>b.id===id),lk=locked(m,id);return {id,n1:label(m,id,0),n2:label(m,id,1),s1:y.s?y.s[0]:'',s2:y.s?y.s[1]:'',w1:v===0?700:500,w2:v===1?700:500,hot:h,bd:h?'3px solid #000':lk||(y.st==='N'&&!ready(m,id))?'1.5px dashed #a0a0a0':'1.5px solid #000',bg:y.st==='D'?'#efefef':WH,mb:y.st==='C'?'#ffd400':y.st==='P'?'#1a7f37':h?BK:'transparent',mc:y.st==='P'||(h&&y.st==='N')?WH:y.st==='C'?BK:bl?'#c8102e':'#595959',meta:(y.t&&y.st!=='D'?'卓'+y.t+' ':'')+(h&&nx?'次に呼び出す':nx?'次の対戦':bl?'保留':ST[y.st]),aria:id+' '+label(m,id,0)+' 対 '+label(m,id,1),tap:()=>openCard(id)};};
+  const cy=(i,n,h)=>(i+0.5)*(h+8)/n-4;const cols=(a,h)=>a.map((x,q)=>({h:h+'px',hn:h,path:q?x.map((id,i)=>(SRC[id]||[]).map((z)=>{const y=a[q-1].indexOf(z[1]);return y<0?'':'M0 '+cy(y,a[q-1].length,h)+'H13V'+cy(i,x.length,h)+'H26';}).join('')).join(''):'M0 0',ms:x.map(mk)}));
+  const fin=(p)=>ORDER.some((id)=>m[id].st==='D'&&[0,1].some((i)=>who(m,id,i)===p&&(winOf(m[id].s)===i?id==='G'||id==='M':'HIJKLM'.includes(id))));
+  const status=(p)=>{if(fin(p))return '予選終了';const c=ORDER.filter((id)=>who(m,id,0)===p||who(m,id,1)===p),f=(g)=>c.find(g);let x;
+   if((x=f((id)=>m[id].st==='P')))return '対戦中 · 卓 '+(m[x].t||'—');if((x=f((id)=>m[id].st==='C')))return '呼び出し中 · 卓 '+(m[x].t||'—');if((x=f((id)=>ids.includes(id))))return '次に呼び出し · '+x;if((x=f((id)=>m[id].st==='N'&&ready(m,id))))return '次戦 '+x;return '待機';};
+  const call=!S.final&&!!M&&M.k==='call'&&!!(M.id||top),edit=!S.final&&!!M&&M.k==='edit',rules=!S.final&&!!M&&M.k==='rules';
+  const mid=call?M.id||top.id:edit?M.id:null,x=mid?m[mid]:null,rd=mid?ready(m,mid):false,compl=!!x&&x.st==='D';
+  const w=edit?winOf(M.s):-1,none=edit&&M.s[0]===null&&M.s[1]===null,cur=call?M.t:x?x.t:null;
+  const after=(s)=>({...s,modal:suggest(s).length?{k:'call',t:null}:null});
+  const guides=NAMES.map((name,i)=>({name,seed:i+1,i})).filter((g)=>fin(g.i));
+  const more=edit&&rd&&!compl&&!M.only,early=more&&!!M.early,showState=more&&(early||S.more),tabShow=call||(edit&&!compl&&(!rd||early||(more&&S.more)));
+  return {
+   yes:true,reset:()=>set(fresh()),
+   freeCount:S.tables.filter((t)=>!occ(S,t)).length,tableCount:S.tables.length,doneCount:done,pct:Math.round(done/13*100)+'%',
+   staff:S.staff||'未設定',staffInput:S.staffInput,setStaffInput:(e)=>set({staffInput:e.target.value}),saveStaff:()=>{if(S.staffInput.trim())set({staff:S.staffInput.trim(),staffInput:''});},
+   isP:stage==='P',menuOpen:S.menu,toggleMenu:()=>set({menu:!S.menu}),
+   menu:[...(stage==='P'?[]:[['進行の画面を見る','P'],['とばして進行する','skip']]),...(stage==='B'?[['点呼・離席','S']]:[]),['注意事項・進行ルール','B'],['プール情報・担当者','I'],['今すぐ同期(最終 10:42)','sync'],['印刷用ページ','print'],['管理画面','adm']].filter((x)=>x[1]!==stage).map(([l,g])=>({label:l,dis:g==='print',fg:g==='print'?'#767676':BK,go:()=>set(g==='skip'?{started:true,page:null,menu:false}:g==='sync'||g==='adm'?{menu:false}:{page:g,menu:false})})),
+   isPage:!!page&&page!==stage&&page!=='P'||page==='P'&&stage!=='P',pageTitle:{R:'点呼',B:'注意事項・進行ルール',T:'台状況',G:'本戦案内',I:'プール情報・担当者',P:'進行',S:'点呼・離席'}[view],backLabel:LB[stage]+'に戻る',backToStage:()=>set({page:null}),
+   vRoll:view==='R',vBrief:view==='B',vProg:view==='P',vTables:view==='T',vGuide:view==='G',vInfo:view==='I',inRoll:view==='R'&&stage==='R',inBrief:view==='B'&&stage==='B',unknownCount:unk,
+   info:[['大会','[大会名] / [種目名]'],['クラス','—'],['形式','ダブルエリミ'],['空き卓',S.tables.filter((t)=>!occ(S,t)).length+' / '+S.tables.length],['進行担当者',S.staff||'未設定']].map(([k2,v2])=>({k:k2,v:v2})),
+   canAll:view==='R'&&stage==='R',allHere:()=>set((s)=>({att:s.att.map((a)=>a==='未確認'?'出席':a)})),
+   explained:()=>set({said:true,page:null}),
+   players:NAMES.map((name,i)=>({seed:i+1,name,bg:S.att[i]==='未確認'?'#fff6bf':WH,status:status(i),opts:['出席','未確認','欠席'].map((l)=>({label:l,...sel(S.att[i]===l),set:()=>set((s)=>{const att=[...s.att];att[i]=l;return {att};})})),
+    ac:S.away[i]?'#c8102e':BK,awayLabel:S.away[i]?'離席中 · 戻った':'離席する',toggleAway:()=>set((s)=>{const away=[...s.away];away[i]=away[i]?null:{at:now(),why:s.reason.trim()};return {away};})})),
+   reason:S.reason,setReason:(e)=>set({reason:e.target.value}),
+   first:acts[0]||{},hasAction:acts.length>0,noAction:!acts.length,rest:acts.slice(1),hasRest:acts.length>1,
+   emptyText:done===13?'プール終了 — すべての対戦の結果が入りました。':'今すぐ操作できる対戦はありません。配信台の対戦の結果や、対戦相手が決まるのを待っています。',blocked,
+   tables:S.tables.map((t)=>{const id=occ(S,t);return {no:t,ls:id?'solid':'dashed',bg:id?'#e6e6e6':WH,dis:!id&&!top,sub:id?(m[id].st==='C'?'呼び出し中 · ':'')+id+' · '+label(m,id,0)+' vs '+label(m,id,1):top?'空き · '+top.id+' を呼び出す':'空き',tap:()=>id?openCard(id):top&&openCall()};}),
+   goTables:()=>set({page:'T',menu:false}),goGuide:()=>set({page:'G',menu:false}),notices:[['G','勝者側'],['M','敗者側']].map(([id,l])=>({title:'予選'+l+'の最後の対戦が終わった選手へ',who:m[id].st==='D'?label(m,id,0)+' ・ '+label(m,id,1):'最後の対戦はまだ終わっていません',text:MSG[l]})),hasGuide:stage==='P'&&guides.length>0,goPlayers:()=>set({page:'S',menu:false}),vPlayers:view==='S',restOpen:S.rest&&acts.length>1,toggleRest:()=>set({rest:!S.rest}),restLabel:S.rest?'閉じる':'ほか '+(acts.length-1)+' 件',guides,noGuide:!guides.length,
+   wcols:cols([['A','B','C','D'],['E','F'],['G']],310),lcols:cols([['H','I'],['J','K'],['L'],['M']],150),
+   modalOpen:!!S.final||call||edit,close:()=>set(S.final?{final:null}:{modal:null}),
+   mTitle:S.final?'予選'+S.final+'の最終マッチが終わりました':call?mid+'の呼び出し':edit?mid+'の編集':'進行ルール',
+   mRules:rules,mFinal:!!S.final,finalText:S.final?MSG[S.final]:'',
+   mCall:call,mEdit:edit&&!compl,mId:mid||'',mN1:mid?label(m,mid,0):'',mN2:mid?label(m,mid,1):'',
+   awayNotes:call?[0,1].map((i)=>who(m,mid,i)).filter((p)=>S.away[p]).map((p)=>({text:NAMES[p]+'が離席中です('+S.away[p].at+'〜'+(S.away[p].why?'・'+S.away[p].why:'')+')'})):[],
+   mPend:edit&&!rd,mNames:early,mScore:edit&&rd&&(!early||S.more),
+   mScores:edit&&rd?[0,1].map((i)=>({name:label(m,mid,i),win:w===i&&!none?'勝者':'',opts:['DQ','0','1','2','3','W'].map((l)=>({label:l,...sel(M.s[i]===l),set:()=>set((s)=>{const n=[...s.modal.s];n[i]=l;return {modal:{...s.modal,s:n,err:false}};})}))})):[],
+   mErr:edit&&!!M.err,errText:edit&&M.s[0]==='DQ'?'両方の出場者を同時に失格にはできません。':edit&&M.s[0]==='W'?'両方の出場者を同時に勝者にはできません。':'同点のため結果を確定できません。',
+   cantConfirm:none,cbg:none?WH:BK,cfg:none?'#767676':WH,confirmLabel:w<0||none?'保存':compl?'修正を確定':'結果を確定',
+   confirm:()=>{if(none)return;if(w<0){set({modal:{...M,err:true}});return;}
+    set((s)=>{const first=s.m[mid].st!=='D';return after({...s,m:{...s.m,[mid]:{...s.m[mid],st:'D',s:[M.s[0]||'0',M.s[1]||'0']}},final:first&&mid==='G'?'勝者側':first&&mid==='M'?'敗者側':null});});},
+   mMore:more,moreOpen:S.more,o1:early?-1:0,o2:early?-2:0,o3:early?-3:0,o4:early?-4:0,moreLabel:early?(S.more?'結果の入力を閉じる':'結果を入力する'):S.more?'状態・対戦台を閉じる':'状態・対戦台を変える',toggleMore:()=>set({more:!S.more}),
+   mState:showState,mStates:showState?[['N','未着手'],['C','呼び出し中'],['P','進行中']].map(([q,l])=>({label:l,...sel(x.st===q),...(q==='C'&&x.st==='C'?{bg:'#ffd400',fg:BK}:{}),bd:BK,dis:false,set:()=>upd(mid,{st:q})})):[],
+   mTab:tabShow,mTables:tabShow?[null,...S.tables].filter((t)=>!t||!call||!occ(S,t,mid)).map((t)=>{const o=t&&(call||inUse(x))?occ(S,t,mid):null,z=sel(cur===t);return {...z,dis:!!o,bd:o?'#a0a0a0':BK,fg:o?'#767676':z.fg,label:t?t+(o?' '+o:''):'未設定',set:()=>call?set({modal:{...M,t}}):upd(mid,{t})};}):[],
+   adding:!!S.add&&edit,addValue:S.add||'',setAdd:(e)=>set({add:e.target.value}),toggleAdd:()=>set({add:S.add?null:String(Math.max(...S.tables)+1)}),
+   doAdd:()=>{const n=Number(S.add);if(Number.isInteger(n)&&n>0&&!S.tables.includes(n))set((s)=>({tables:[...s.tables,n].sort((a,b)=>a-b),add:null,m:{...s.m,[mid]:{...s.m[mid],t:n}}}));},
+   mNote:tabShow&&!call,noteText:showState?'状態・対戦台は選ぶとすぐ保存されます。':'対戦台は選ぶとすぐ保存されます。',
+   toEdit:()=>set({modal:{k:'edit',id:mid,s:[null,null],only:true},more:false,add:null}),
+   doCall:()=>{if(call)set((s)=>{const n={...s,m:{...s.m,[mid]:{...s.m[mid],st:'C',t:M.t}}};return after(n);});},
+   doStart:()=>{if(call)set((s)=>{const n={...s,m:{...s.m,[mid]:{...s.m[mid],st:'P',t:M.t}}};return after(n);});},
+  };
+ }
+}
+</script>
+</body>
+</html>
