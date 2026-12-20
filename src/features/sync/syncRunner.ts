@@ -31,6 +31,7 @@ import {
 } from "../../infra/storage/entrantRepository.js";
 import {
   deleteMatchCards,
+  getMatchCard,
   getMatchCardsByPool,
   getPendingMatchCards,
   saveMatchCard,
@@ -467,14 +468,27 @@ async function runSyncOnce(): Promise<SyncResult> {
             client,
             buildReportBracketSetInput(card),
           );
-          await saveMatchCard({
-            ...card,
-            winnerId: outcome.winnerId ?? card.winnerId,
-            score: outcome.score ?? card.score,
-            status: outcome.status,
-            localOnly: false,
-            correctionOf: null,
-          });
+          const latest = (await getMatchCard(card.id)) ?? card;
+          if (latest.editHistory.length !== card.editHistory.length) {
+            // 送信中に結果が修正された: 修正を消さずに残し、いま送った結果の
+            // 修正として次の同期で送る。
+            await saveMatchCard({
+              ...latest,
+              correctionOf: {
+                winnerId: outcome.winnerId ?? card.winnerId,
+                score: outcome.score ?? card.score,
+              },
+            });
+          } else {
+            await saveMatchCard({
+              ...latest,
+              winnerId: outcome.winnerId ?? card.winnerId,
+              score: outcome.score ?? card.score,
+              status: outcome.status,
+              localOnly: false,
+              correctionOf: null,
+            });
+          }
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
           pushErrors.push(`${card.identifier}: ${reason}`);
@@ -490,7 +504,7 @@ async function runSyncOnce(): Promise<SyncResult> {
       // なくなる不具合があった)。両方が保留中の場合に片方の保存で
       // もう片方のクリア結果を巻き戻さないよう、保存のたびに最新の
       // カードを保持し直す。
-      let latestCard = card;
+      let latestCard = (await getMatchCard(card.id)) ?? card;
       const remoteStatus = remoteCardById.get(latestCard.id)?.status;
       if (
         latestCard.statusLocalOnly &&
@@ -505,7 +519,12 @@ async function runSyncOnce(): Promise<SyncResult> {
           } else if (latestCard.status === "IN_PROGRESS") {
             await markSetInProgress(client, latestCard.id);
           }
-          latestCard = { ...latestCard, statusLocalOnly: false };
+          // 送信中に画面で変更された内容を、送信前の値で上書きしない。
+          const current = (await getMatchCard(card.id)) ?? latestCard;
+          latestCard =
+            current.status === latestCard.status
+              ? { ...current, statusLocalOnly: false }
+              : current;
           await saveMatchCard(latestCard);
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
@@ -530,7 +549,11 @@ async function runSyncOnce(): Promise<SyncResult> {
               await assignStationToSet(client, latestCard.id, stationId);
             }
           }
-          latestCard = { ...latestCard, tableLocalOnly: false };
+          const current = (await getMatchCard(card.id)) ?? latestCard;
+          latestCard =
+            current.tableNumber === latestCard.tableNumber
+              ? { ...current, tableLocalOnly: false }
+              : current;
           await saveMatchCard(latestCard);
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);

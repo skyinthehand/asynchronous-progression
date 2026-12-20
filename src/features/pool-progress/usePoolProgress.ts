@@ -48,7 +48,10 @@ import {
   overrideStream as overrideStreamOnStartgg,
 } from "../streamOverride/overrideStream.js";
 import { runSync } from "../sync/syncRunner.js";
-import { requestSyncStatusRefresh } from "../sync/syncStatusRefresh.js";
+import {
+  requestSyncStatusRefresh,
+  subscribeSyncStatusRefresh,
+} from "../sync/syncStatusRefresh.js";
 import type { MatchResultSubmission } from "./ScoreEntryForm.js";
 
 /**
@@ -259,8 +262,13 @@ export function usePoolProgress(): UsePoolProgressResult {
     const intervalId = setInterval(() => {
       void reload(poolId);
     }, RELOAD_POLL_INTERVAL_MS);
+    // 同期が終わったら、次の読み直しを待たずに画面へ反映する。
+    const unsubscribe = subscribeSyncStatusRefresh(() => {
+      void reload(poolId);
+    });
     return () => {
       clearInterval(intervalId);
+      unsubscribe();
     };
   }, [poolId, reload]);
 
@@ -357,8 +365,14 @@ export function usePoolProgress(): UsePoolProgressResult {
 
   const recordResult = useCallback(
     async (matchCardId: string, result: MatchResultSubmission) => {
-      if (isPreviewMode) return;
-      const target = matchCards.find((card) => card.id === matchCardId);
+      if (isPreviewMode || !poolId) return;
+      // 画面の表示は同期より遅れることがある。送信済みかどうかを古い表示で
+      // 判断すると、送信直後の修正が「未送信の結果」として扱われ、次の同期で
+      // 破棄されるため、保存済みの最新のカードを読み直して判断する。
+      const latestCards = recomputeIsLocked(
+        reconcileAdvancement(await getMatchCardsByPool(poolId)),
+      );
+      const target = latestCards.find((card) => card.id === matchCardId);
       if (!target || target.isLocked) return;
       // 005-stream-match-lock FR-004: 配信台が設定されている対戦カードは
       // 新規確定・結果修正のいずれも不可(このrecordResultは両方から
@@ -413,7 +427,7 @@ export function usePoolProgress(): UsePoolProgressResult {
         // markSetInProgressへの無意味な再送信が発生してしまう。
         statusLocalOnly: false,
       };
-      const replaced = matchCards.map((card) =>
+      const replaced = latestCards.map((card) =>
         card.id === matchCardId ? updated : card,
       );
       // 後続の対戦カード(entrant1/entrant2SourceMatchIdでこのカードを出場元
@@ -466,7 +480,7 @@ export function usePoolProgress(): UsePoolProgressResult {
         }
       }
     },
-    [matchCards, pool, isPreviewMode, entrants],
+    [poolId, pool, isPreviewMode, entrants],
   );
 
   const acknowledgeFinalMatchNotice = useCallback(async () => {

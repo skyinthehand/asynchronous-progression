@@ -345,6 +345,65 @@ describe("Sync with results/status entered outside the app (start.gg)", () => {
       expect(card?.discardedLocalResult).toBeNull();
     });
 
+    it("keeps a correction made while the original result is being sent, and sends it on the next sync", async () => {
+      const original = makeCard({
+        id: "s1",
+        status: "COMPLETED",
+        winnerId: "e1",
+        score: "2-0",
+        entrant1Score: 2,
+        entrant2Score: 0,
+        localOnly: true,
+        tableNumber: "1",
+        tableLocalOnly: true,
+      });
+      await seed([original]);
+      const db = await getDb();
+      vi.mocked(operations.fetchPoolDetail)
+        .mockResolvedValueOnce(remoteDetail([makeCard({ id: "s1" })]))
+        .mockResolvedValue(remoteDetail([originalOnStartgg]));
+      vi.mocked(operations.reportMatchResult).mockImplementationOnce(
+        async () => {
+          await db.put("matchCards", {
+            ...original,
+            winnerId: "e2",
+            score: "1-2",
+            entrant1Score: 1,
+            entrant2Score: 2,
+            editHistory: [
+              {
+                editedAt: new Date().toISOString(),
+                previousWinnerId: "e1",
+                previousScore: "2-0",
+                editedBy: null,
+              },
+            ],
+          });
+          return { winnerId: "e1", score: "2-0", status: "COMPLETED" };
+        },
+      );
+
+      await runSync();
+
+      const card = await db.get("matchCards", "s1");
+      expect(card?.winnerId).toBe("e2");
+      expect(card?.localOnly).toBe(true);
+      expect(card?.correctionOf).toEqual({ winnerId: "e1", score: "2-0" });
+      expect(card?.discardedLocalResult).toBeNull();
+
+      vi.mocked(operations.reportMatchResult).mockResolvedValue({
+        winnerId: "e2",
+        score: "1-2",
+        status: "COMPLETED",
+      });
+      await runSync();
+      expect(operations.resetSet).toHaveBeenCalledTimes(1);
+      expect(operations.reportMatchResult).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ setId: "s1", winnerId: "e2" }),
+      );
+    });
+
     it("keeps the correction pending (not discarded) when sending it fails, and retries next sync", async () => {
       await seed([corrected]);
       vi.mocked(operations.fetchPoolDetail).mockResolvedValue(

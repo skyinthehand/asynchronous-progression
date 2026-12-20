@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
@@ -194,6 +194,29 @@ describe("Match result correction (User Story 6)", () => {
     expect(card?.editHistory[0]).toMatchObject({
       previousWinnerId: "e1",
       previousScore: "2-0",
+    });
+  });
+
+  it("treats a correction made right after sync sent the result as a correction, even if the screen has not reloaded yet", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await acknowledgeNotice(user);
+    const r1 = (await screen.findByText("R1-1")).closest("li");
+    if (!r1) throw new Error("round 1 card not found");
+    // 画面が未送信の状態を表示している間に、同期が送信を終えた。
+    const db = await getDb();
+    const unsent = await db.get("matchCards", "card-1");
+    await db.put("matchCards", { ...unsent, localOnly: false, score: "2-0" });
+
+    await user.click(r1);
+    await screen.findByRole("heading", { name: "R1-1の編集" });
+    await selectScore(user, document.body, "Bob", "1");
+    await user.click(screen.getByRole("button", { name: "修正を確定" }));
+
+    await waitFor(async () => {
+      const card = await db.get("matchCards", "card-1");
+      expect(card?.winnerId).toBe("e2");
+      expect(card?.correctionOf).toEqual({ winnerId: "e1", score: "2-0" });
     });
   });
 
