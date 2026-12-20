@@ -1241,6 +1241,7 @@ label {
 }
 
 .stream-override-modal .app-modal-header .app-modal-close {
+  background: transparent;
   color: var(--paper);
   border-color: var(--paper);
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   type SetupShareParseResult,
   parseSetupShare,
@@ -42,23 +42,26 @@ function AppContent() {
 
 /**
  * 008-multi-device-setup: 起動時に1回だけ、URLのフラグメントに他の端末から
- * 渡された設定(`#setup=`)があるか調べる。あれば、トークンをアドレスバー・
- * 履歴に残さないよう、すぐにフラグメントを消す(research #4)。
+ * 渡された設定(`#setup=`)があるか調べる。StrictMode(開発用サーバー)では
+ * 2回呼ばれるため、ここではURLを変えない(1回目で消すと2回目に受け取れない)。
  */
 function readSetupShareFromUrl(): SetupShareParseResult {
-  const result = parseSetupShare(window.location.hash, new Date());
-  if (result.kind !== "none") {
-    window.history.replaceState(
-      null,
-      "",
-      `${window.location.pathname}${window.location.search}`,
-    );
-  }
-  return result;
+  return parseSetupShare(window.location.hash, new Date());
+}
+
+/** トークンをアドレスバー・履歴に残さないよう、フラグメントを消す(research #4)。 */
+function clearSetupShareFromUrl() {
+  if (parseSetupShare(window.location.hash, new Date()).kind === "none") return;
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}${window.location.search}`,
+  );
 }
 
 export function App() {
   const [setupShare, setSetupShare] = useState(readSetupShareFromUrl);
+  useEffect(clearSetupShareFromUrl, []);
   return (
     <RouterProvider>
       <BackgroundSync />

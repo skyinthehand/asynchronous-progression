@@ -251,6 +251,32 @@ describe("006-stream-unassign-for-result: overriding the stream with a table", (
     expect(screen.queryByText("配信予定")).not.toBeInTheDocument();
   });
 
+  it("does not let a table used by another match be chosen", async () => {
+    await seed();
+    await (await getDb()).put("matchCards", {
+      ...baseCard,
+      id: "card-2",
+      identifier: "LF",
+      status: "IN_PROGRESS",
+      tableNumber: "1",
+      isStreamed: false,
+      streamId: null,
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await acknowledgeNotice(user);
+
+    const modal = await openOverrideModal(user);
+    const group = within(modal).getByRole("group", {
+      name: "進行に使う対戦台",
+    });
+    expect(within(group).getByRole("button", { name: /^卓 1/ })).toBeDisabled();
+    await user.click(within(group).getByRole("button", { name: "卓 2" }));
+    expect(
+      within(modal).getByRole("button", { name: "外して続ける" }),
+    ).toBeEnabled();
+  });
+
   it("changes nothing on cancel (US1-3)", async () => {
     await seed();
     const user = userEvent.setup();

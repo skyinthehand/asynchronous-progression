@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import {
@@ -198,6 +199,19 @@ describe("008-multi-device-setup: sharing the setup with other devices", () => {
     expect(
       within(modal).getByRole("img", { name: "設定を受け取るためのQRコード" }),
     ).toBeInTheDocument();
+  });
+
+  it("receives the link under StrictMode, which runs the initializer twice (dev server)", async () => {
+    window.history.replaceState(null, "", `/${setupHash()}`);
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    expect(
+      await screen.findByRole("heading", { name: "受け取った設定" }),
+    ).toBeInTheDocument();
+    expect(window.location.hash).toBe("");
   });
 
   it("sets up an unconfigured device from the link with only a pool selection (US1-2, US1-3)", async () => {

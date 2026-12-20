@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Modal } from "../../components/index.js";
 import type { MatchCard } from "../../domain/entities/matchCard.js";
+import { isTableOccupied } from "../../domain/rules/tableAssignment.js";
 import type { AddStationResult } from "../stations/addStation.js";
 import type { StreamOverrideResult } from "../streamOverride/overrideStream.js";
 import { TableChips } from "./TableChips.js";
@@ -47,6 +48,11 @@ export function StreamOverrideModal({
     ...addedNumbers.filter((number) => !tableNumbers.includes(number)),
   ];
 
+  // 使用中の対戦台へ移すと、同じ卓に2つの対戦が割り当てられるため選べない。
+  // 開いている間に使われ始めた場合も含めて、そのつど確かめる。
+  const canOverride =
+    selected !== null && !isTableOccupied(selected, matchCards, card.id);
+
   async function handleAddTable(input: string): Promise<AddStationResult> {
     if (!onAddTable) {
       return { kind: "invalid", message: "対戦台を追加できません。" };
@@ -69,7 +75,7 @@ export function StreamOverrideModal({
   }
 
   async function handleOverride() {
-    if (selected === null || submitting) return;
+    if (selected === null || !canOverride || submitting) return;
     setSubmitting(true);
     setError(null);
     let result: StreamOverrideResult;
@@ -128,7 +134,7 @@ export function StreamOverrideModal({
             type="button"
             className="btn danger solid"
             onClick={handleOverride}
-            disabled={selected === null || submitting}
+            disabled={!canOverride || submitting}
           >
             {submitting ? "外しています…" : "外して続ける"}
           </button>
@@ -151,6 +157,7 @@ export function StreamOverrideModal({
         matchCards={matchCards}
         value={selected}
         onSelect={setSelected}
+        enforceOccupancy
         label="進行に使う対戦台"
         onAddTable={onAddTable ? handleAddTable : undefined}
         onSuggestNumber={onSuggestNumber}
