@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Pool } from "../../domain/entities/pool.js";
+import { suggestNextStationNumber } from "../../domain/rules/stationAddition.js";
 import { createStartggClient } from "../../infra/startgg/client.js";
 import {
   type StationOption,
@@ -8,6 +9,12 @@ import {
 import { getStartggConfig } from "../../infra/storage/adminRepository.js";
 import { getPool, savePool } from "../../infra/storage/poolRepository.js";
 import { TableCountSettingPanel } from "../pool-progress/TableCountSettingPanel.js";
+import {
+  addStation,
+  applyAddedStation,
+  suggestStationNumberForInput,
+} from "../stations/addStation.js";
+import { requestSyncStatusRefresh } from "../sync/syncStatusRefresh.js";
 
 type StationState =
   | { status: "loading" }
@@ -30,6 +37,7 @@ export function TableSettingsPanel() {
   const [stationState, setStationState] = useState<StationState>({
     status: "loading",
   });
+  const [fallbackSuggestion, setFallbackSuggestion] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -47,8 +55,10 @@ export function TableSettingsPanel() {
     };
   }, []);
 
-  const loadStations = useCallback(async () => {
-    setStationState({ status: "loading" });
+  const loadStations = useCallback(async (options?: { silent?: boolean }) => {
+    // 007-add-station-from-picker: 追加後の取り直しでは「取得中」に切り替えず
+    // 一覧を表示したままにする(追加の結果の通知を消さないため)。
+    if (!options?.silent) setStationState({ status: "loading" });
     const config = await getStartggConfig();
     if (!config?.syncToken || !config.tournamentSlug) {
       setStationState({ status: "no-token" });
@@ -70,11 +80,81 @@ export function TableSettingsPanel() {
     loadStations();
   }, [loadStations]);
 
+  async function startggClientAndSlug() {
+    const config = await getStartggConfig();
+    return {
+      client: config?.syncToken ? createStartggClient(config.syncToken) : null,
+      tournamentSlug: pool?.tournamentSlug ?? config?.tournamentSlug ?? null,
+    };
+  }
+
+  // 007-add-station-from-picker: 追加欄の番号の初期値。一覧を取得できて
+  // いればその一覧とプールの対戦台から、取得できていなければ最後に
+  // 取得できた一覧(無ければプールの対戦台)から出す(research #5)。
+  const suggestedNumber =
+    stationState.status === "loaded"
+      ? suggestNextStationNumber([
+          ...stationState.stations.map((station) => station.number),
+          ...(pool?.tableNumbers ?? []),
+        ])
+      : fallbackSuggestion;
+  const poolTableKey = pool?.tableNumbers.join(",") ?? "";
+  useEffect(() => {
+    if (stationState.status !== "error") return;
+    let cancelled = false;
+    suggestStationNumberForInput({
+      client: null,
+      tournamentSlug: null,
+      poolTableNumbers: poolTableKey === "" ? [] : poolTableKey.split(","),
+    }).then((next) => {
+      if (!cancelled) setFallbackSuggestion(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [stationState.status, poolTableKey]);
+
   async function handleSetTableNumbers(tableNumbers: string[]) {
     if (!pool) return;
-    const updated: Pool = { ...pool, tableNumbers };
+    // 007-add-station-from-picker: 選択から外した番号は、start.ggに未登録の
+    // 一覧からも外す(start.ggには登録しない)。
+    const updated: Pool = {
+      ...pool,
+      tableNumbers,
+      pendingStationNumbers: pool.pendingStationNumbers.filter((number) =>
+        tableNumbers.includes(number),
+      ),
+    };
     await savePool(updated);
     setPool(updated);
+    requestSyncStatusRefresh();
+  }
+
+  async function handleAddStation(input: string) {
+    if (!pool) {
+      return {
+        kind: "invalid" as const,
+        message: "対象プールが未設定です。",
+      };
+    }
+    const { client, tournamentSlug } = await startggClientAndSlug();
+    const result = await addStation({
+      client,
+      tournamentSlug,
+      input,
+      poolTableNumbers: pool.tableNumbers,
+    });
+    if (result.kind !== "added") return result;
+    const latest = (await getPool(pool.id)) ?? pool;
+    const updated = await savePool(applyAddedStation(latest, result));
+    setPool(updated);
+    if (result.registration === "pending") {
+      requestSyncStatusRefresh();
+    } else {
+      // 新しく登録した対戦台を一覧に出すため取り直す。
+      await loadStations({ silent: true });
+    }
+    return result;
   }
 
   return (
@@ -96,16 +176,31 @@ export function TableSettingsPanel() {
           <p role="alert">
             対戦台一覧の取得に失敗しました: {stationState.message}
           </p>
-          <button type="button" onClick={loadStations}>
+          <button type="button" onClick={() => loadStations()}>
             再試行
           </button>
+          {/* 007-add-station-from-picker: 電波が無くても対戦台を追加できる
+              (未登録として追加し、同期で登録する)。 */}
+          <TableCountSettingPanel
+            tableNumbers={pool.tableNumbers}
+            availableStations={[]}
+            onSetTableNumbers={handleSetTableNumbers}
+            onRefetchStations={() => loadStations()}
+            onAddStation={handleAddStation}
+            suggestedNumber={suggestedNumber}
+            pendingNumbers={pool.pendingStationNumbers}
+            stationsUnavailable
+          />
         </div>
       ) : (
         <TableCountSettingPanel
           tableNumbers={pool.tableNumbers}
           availableStations={stationState.stations}
           onSetTableNumbers={handleSetTableNumbers}
-          onRefetchStations={loadStations}
+          onRefetchStations={() => loadStations()}
+          onAddStation={handleAddStation}
+          suggestedNumber={suggestedNumber}
+          pendingNumbers={pool.pendingStationNumbers}
         />
       )}
     </section>

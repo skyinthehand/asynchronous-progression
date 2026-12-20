@@ -29,7 +29,6 @@ vi.mock("../../../src/infra/startgg/operations.js", async (importOriginal) => {
     resetSet: vi.fn().mockResolvedValue(undefined),
     assignStationToSet: vi.fn().mockResolvedValue(undefined),
     fetchStations: vi.fn().mockResolvedValue([]),
-    fetchNextMatch: vi.fn(),
   };
 });
 
@@ -85,7 +84,6 @@ function makeEntrant(id: string, name: string): Entrant {
     attendanceRecordedAt: null,
     poolFinished: false,
     seed: null,
-    nextMatch: null,
     awayPeriods: [],
   };
 }
@@ -117,6 +115,7 @@ async function seed(cards: MatchCard[], entrants: Entrant[] = ENTRANTS) {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers: ["1"],
   });
   for (const entrant of entrants) {
@@ -149,11 +148,6 @@ describe("Sync with results/status entered outside the app (start.gg)", () => {
       .mockReset()
       .mockResolvedValue(undefined);
     vi.mocked(operations.resetSet).mockReset().mockResolvedValue(undefined);
-    vi.mocked(operations.fetchNextMatch).mockReset().mockResolvedValue({
-      opponentName: null,
-      tableNumber: null,
-      confirmed: false,
-    });
   });
 
   it("switches a card stuck in local IN_PROGRESS to COMPLETED once the result is entered on start.gg (reported bug at Smash Party: LR1/LR2 never left 進行中)", async () => {
@@ -351,6 +345,65 @@ describe("Sync with results/status entered outside the app (start.gg)", () => {
       expect(card?.discardedLocalResult).toBeNull();
     });
 
+    it("keeps a correction made while the original result is being sent, and sends it on the next sync", async () => {
+      const original = makeCard({
+        id: "s1",
+        status: "COMPLETED",
+        winnerId: "e1",
+        score: "2-0",
+        entrant1Score: 2,
+        entrant2Score: 0,
+        localOnly: true,
+        tableNumber: "1",
+        tableLocalOnly: true,
+      });
+      await seed([original]);
+      const db = await getDb();
+      vi.mocked(operations.fetchPoolDetail)
+        .mockResolvedValueOnce(remoteDetail([makeCard({ id: "s1" })]))
+        .mockResolvedValue(remoteDetail([originalOnStartgg]));
+      vi.mocked(operations.reportMatchResult).mockImplementationOnce(
+        async () => {
+          await db.put("matchCards", {
+            ...original,
+            winnerId: "e2",
+            score: "1-2",
+            entrant1Score: 1,
+            entrant2Score: 2,
+            editHistory: [
+              {
+                editedAt: new Date().toISOString(),
+                previousWinnerId: "e1",
+                previousScore: "2-0",
+                editedBy: null,
+              },
+            ],
+          });
+          return { winnerId: "e1", score: "2-0", status: "COMPLETED" };
+        },
+      );
+
+      await runSync();
+
+      const card = await db.get("matchCards", "s1");
+      expect(card?.winnerId).toBe("e2");
+      expect(card?.localOnly).toBe(true);
+      expect(card?.correctionOf).toEqual({ winnerId: "e1", score: "2-0" });
+      expect(card?.discardedLocalResult).toBeNull();
+
+      vi.mocked(operations.reportMatchResult).mockResolvedValue({
+        winnerId: "e2",
+        score: "1-2",
+        status: "COMPLETED",
+      });
+      await runSync();
+      expect(operations.resetSet).toHaveBeenCalledTimes(1);
+      expect(operations.reportMatchResult).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ setId: "s1", winnerId: "e2" }),
+      );
+    });
+
     it("keeps the correction pending (not discarded) when sending it fails, and retries next sync", async () => {
       await seed([corrected]);
       vi.mocked(operations.fetchPoolDetail).mockResolvedValue(
@@ -526,38 +579,6 @@ describe("Sync with results/status entered outside the app (start.gg)", () => {
     expect((await db.get("matchCards", "s1"))?.isLocked).toBe(false);
   });
 
-  it("keeps refetching the next match until the opponent is decided on start.gg", async () => {
-    const finished = makeCard({
-      id: "s1",
-      status: "COMPLETED",
-      winnerId: "e1",
-    });
-    await seed(
-      [finished],
-      [
-        {
-          ...makeEntrant("e1", "Alice"),
-          poolFinished: true,
-          nextMatch: { opponentName: null, tableNumber: null, confirmed: true },
-        },
-        makeEntrant("e2", "Bob"),
-      ],
-    );
-    vi.mocked(operations.fetchPoolDetail).mockResolvedValue(
-      remoteDetail([finished]),
-    );
-    vi.mocked(operations.fetchNextMatch).mockResolvedValue({
-      opponentName: "Carol",
-      tableNumber: null,
-      confirmed: true,
-    });
-
-    await runSync();
-
-    const entrant = await (await getDb()).get("entrants", "e1");
-    expect(entrant?.nextMatch?.opponentName).toBe("Carol");
-  });
-
   it("removes entrants that were removed from the pool on start.gg", async () => {
     await seed([], [...ENTRANTS, makeEntrant("e3", "Dave")]);
     vi.mocked(operations.fetchPoolDetail).mockResolvedValue(
@@ -592,7 +613,7 @@ describe("Sync with results/status entered outside the app (start.gg)", () => {
     );
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByText(/進行ルールをまだ取得できていません/);
+    await screen.findByText(/進行ルールが設定されていません/);
     await user.click(
       screen.getByRole("button", { name: "内容を確認しました" }),
     );

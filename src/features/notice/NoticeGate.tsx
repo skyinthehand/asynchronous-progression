@@ -33,8 +33,8 @@ export function NoticeGate({ children }: NoticeGateProps) {
         </p>
       ) : (
         <p className="notice-status">
-          進行ルールをまだ取得できていません。管理画面で大会の初期化が
-          完了しているか、ネットワーク接続をご確認ください。
+          進行ルールが設定されていません。管理画面の「06
+          進行ルール・案内文」で設定してください。
         </p>
       )}
       <button type="button" onClick={() => setAcknowledged(true)}>

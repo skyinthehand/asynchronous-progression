@@ -1,8 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { skipToResultEntry } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", () => ({
   fetchEventRules: vi.fn().mockRejectedValue(new Error("offline")),
@@ -18,7 +19,7 @@ async function resetDb() {
 }
 
 async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByText(/進行ルールをまだ取得できていません/);
+  await screen.findByText(/進行ルールが設定されていません/);
   await user.click(screen.getByRole("button", { name: "内容を確認しました" }));
 }
 
@@ -76,6 +77,7 @@ async function seedPool(tableNumbers: string[]) {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers,
   });
   for (const [id, name] of [
@@ -94,7 +96,6 @@ async function seedPool(tableNumbers: string[]) {
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -177,6 +178,7 @@ async function seedChainingPool() {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers: ["1", "2"],
   });
   for (const [id, name] of [
@@ -193,7 +195,6 @@ async function seedChainingPool() {
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -263,6 +264,7 @@ async function seedEmptyPool() {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers: [],
   });
 }
@@ -280,10 +282,10 @@ describe("Next-match suggestion modal (User Story 3)", () => {
     await completeCard1(user);
 
     const modalHeading = await screen.findByRole("heading", {
-      name: "次戦候補",
+      name: /の呼び出し$/,
     });
     const modal = modalHeading.closest(".app-modal") as HTMLElement;
-    expect(within(modal).getByText("R1-2")).toBeInTheDocument();
+    expect(modalHeading).toHaveTextContent("R1-2の呼び出し");
   });
 
   it("calls the suggested match (CALLED, start.gg yellow — not IN_PROGRESS) without a table number when none is entered (Acceptance Scenario 7, 2026-11-08)", async () => {
@@ -294,10 +296,12 @@ describe("Next-match suggestion modal (User Story 3)", () => {
     await completeCard1(user);
 
     const modalHeading = await screen.findByRole("heading", {
-      name: "次戦候補",
+      name: /の呼び出し$/,
     });
     const modal = modalHeading.closest(".app-modal") as HTMLElement;
-    await user.click(within(modal).getByRole("button", { name: "呼び出す" }));
+    await user.click(
+      within(modal).getByRole("button", { name: "呼び出し中にする" }),
+    );
 
     const db = await getDb();
     const suggested = await db.get("matchCards", "card-2");
@@ -305,7 +309,57 @@ describe("Next-match suggestion modal (User Story 3)", () => {
     expect(suggested?.tableNumber).toBeNull();
   });
 
-  it("disables an already-occupied table option in the modal's table select and shows which match is using it", async () => {
+  it("starts the match right away with the selected table when '進行中にする' is pressed (010)", async () => {
+    await seedPool(["1", "2", "3"]);
+    const user = userEvent.setup();
+    render(<App />);
+    await acknowledgeNotice(user);
+    await completeCard1(user);
+
+    const modalHeading = await screen.findByRole("heading", {
+      name: "R1-2の呼び出し",
+    });
+    const modal = modalHeading.closest(".app-modal") as HTMLElement;
+    await user.click(within(modal).getByRole("button", { name: "卓 2" }));
+    await user.click(
+      within(modal).getByRole("button", { name: "進行中にする" }),
+    );
+
+    // 続けて次の候補のモーダルが開く。
+    expect(
+      await screen.findByRole("heading", { name: "R1-3の呼び出し" }),
+    ).toBeInTheDocument();
+    const saved = await (await getDb()).get("matchCards", "card-2");
+    expect(saved).toMatchObject({
+      status: "IN_PROGRESS",
+      tableNumber: "2",
+      statusLocalOnly: true,
+      tableLocalOnly: true,
+    });
+  });
+
+  it("opens the same modal from the bracket and moves on to the next candidate (010)", async () => {
+    await seedChainingPool();
+    const user = userEvent.setup();
+    render(<App />);
+    await acknowledgeNotice(user);
+    const waCard = (await screen.findByText("WA")).closest("li");
+    if (!waCard) throw new Error("WA card not found");
+    await user.click(waCard);
+    const modal = (
+      await screen.findByRole("heading", { name: "WAの呼び出し" })
+    ).closest(".app-modal") as HTMLElement;
+    await user.click(
+      within(modal).getByRole("button", { name: "進行中にする" }),
+    );
+    await waitFor(async () =>
+      expect((await (await getDb()).get("matchCards", "wa"))?.status).toBe(
+        "IN_PROGRESS",
+      ),
+    );
+  });
+
+  it("offers only free tables in the modal", async () => {
     await seedPool(["1", "2", "3"]);
     const db = await getDb();
     // card-3をあらかじめ対戦台3で進行中にしておく。
@@ -322,13 +376,13 @@ describe("Next-match suggestion modal (User Story 3)", () => {
     await completeCard1(user);
 
     const modalHeading = await screen.findByRole("heading", {
-      name: "次戦候補",
+      name: /の呼び出し$/,
     });
     const modal = modalHeading.closest(".app-modal") as HTMLElement;
-    const chips = within(modal).getByRole("group", { name: "次戦の対戦台" });
+    const chips = within(modal).getByRole("group", { name: "対戦台" });
     expect(
-      within(chips).getByRole("button", { name: "卓 3（R1-3 が使用中）" }),
-    ).toBeDisabled();
+      within(chips).queryByRole("button", { name: /^卓 3/ }),
+    ).not.toBeInTheDocument();
     expect(within(chips).getByRole("button", { name: "卓 2" })).toBeEnabled();
   });
 
@@ -340,13 +394,13 @@ describe("Next-match suggestion modal (User Story 3)", () => {
     await completeCard1(user);
 
     const modalHeading = await screen.findByRole("heading", {
-      name: "次戦候補",
+      name: /の呼び出し$/,
     });
     const modal = modalHeading.closest(".app-modal") as HTMLElement;
     await user.click(within(modal).getByRole("button", { name: "閉じる" }));
 
     expect(
-      screen.queryByRole("heading", { name: "次戦候補" }),
+      screen.queryByRole("heading", { name: /の呼び出し$/ }),
     ).not.toBeInTheDocument();
 
     const db = await getDb();
@@ -362,14 +416,14 @@ describe("Next-match suggestion modal (User Story 3)", () => {
     await completeCard1(user);
 
     const modalHeading = await screen.findByRole("heading", {
-      name: "次戦候補",
+      name: /の呼び出し$/,
     });
     const modal = modalHeading.closest(".app-modal") as HTMLElement;
     // tableNumbers未設定なので対戦台選択は表示されない。
     expect(
-      within(modal).queryByRole("group", { name: "次戦の対戦台" }),
+      within(modal).queryByRole("group", { name: "対戦台" }),
     ).not.toBeInTheDocument();
-    expect(within(modal).getByText("R1-2")).toBeInTheDocument();
+    expect(modalHeading).toHaveTextContent("R1-2の呼び出し");
   });
 
   it("identifies the next-match candidate on the bracket board without opening the modal (FR-026)", async () => {
@@ -397,6 +451,7 @@ describe("Next-match suggestion modal (User Story 3)", () => {
       staffName: null,
       lastSyncedAt: null,
       onboardingCompletedAt: new Date().toISOString(),
+      progressStartedAt: new Date().toISOString(),
       tableNumbers: [],
     });
     for (const [id, name] of [
@@ -411,7 +466,6 @@ describe("Next-match suggestion modal (User Story 3)", () => {
         attendanceRecordedAt: null,
         poolFinished: false,
         seed: null,
-        nextMatch: null,
         awayPeriods: [],
       });
     }
@@ -435,11 +489,11 @@ describe("Next-match suggestion modal (User Story 3)", () => {
     expect(bracketCard?.className).toContain("match-card-next");
     // モーダルは結果確定直後にのみ表示され、単に画面を開いただけでは出ない。
     expect(
-      screen.queryByRole("heading", { name: "次戦候補" }),
+      screen.queryByRole("heading", { name: /の呼び出し$/ }),
     ).not.toBeInTheDocument();
   });
 
-  it("shows every newly-startable match one at a time, advancing only when '呼び出す' is pressed", async () => {
+  it("shows every newly-startable match one at a time, advancing only when '呼び出し中にする' is pressed", async () => {
     await seedChainingPool();
     const user = userEvent.setup();
     render(<App />);
@@ -449,32 +503,37 @@ describe("Next-match suggestion modal (User Story 3)", () => {
     // カード自体には操作可能な要素がなく、カード全体のタップで編集
     // モーダルが開く。
     await user.click(waCard);
+    await skipToResultEntry(user);
     await selectScore(user, "Alice", "1");
     await user.click(screen.getByRole("button", { name: "結果を確定" }));
 
     // WAの結果確定により、勝者側のWBと敗者側のLAが同時に進行可能になる。
     let modalHeading = await screen.findByRole("heading", {
-      name: "次戦候補",
+      name: /の呼び出し$/,
     });
     let modal = modalHeading.closest(".app-modal") as HTMLElement;
-    const firstIdentifier = within(modal).getByText(/^(WB|LA)$/).textContent;
+    const firstIdentifier = modalHeading.textContent?.slice(0, 2);
     expect(["WB", "LA"]).toContain(firstIdentifier);
 
-    await user.click(within(modal).getByRole("button", { name: "呼び出す" }));
+    await user.click(
+      within(modal).getByRole("button", { name: "呼び出し中にする" }),
+    );
 
-    // 「呼び出す」を押した場合のみ、残っているもう一方の候補が続けて
+    // 「呼び出し中にする」を押した場合のみ、残っているもう一方の候補が続けて
     // 表示される。
-    modalHeading = await screen.findByRole("heading", { name: "次戦候補" });
+    modalHeading = await screen.findByRole("heading", { name: /の呼び出し$/ });
     modal = modalHeading.closest(".app-modal") as HTMLElement;
-    const secondIdentifier = within(modal).getByText(/^(WB|LA)$/).textContent;
+    const secondIdentifier = modalHeading.textContent?.slice(0, 2);
     expect(secondIdentifier).not.toBe(firstIdentifier);
     expect(["WB", "LA"]).toContain(secondIdentifier);
 
-    await user.click(within(modal).getByRole("button", { name: "呼び出す" }));
+    await user.click(
+      within(modal).getByRole("button", { name: "呼び出し中にする" }),
+    );
 
     // 2件とも開始済みになったので、もうモーダルは表示されない。
     expect(
-      screen.queryByRole("heading", { name: "次戦候補" }),
+      screen.queryByRole("heading", { name: /の呼び出し$/ }),
     ).not.toBeInTheDocument();
 
     const db = await getDb();
@@ -494,30 +553,33 @@ describe("Next-match suggestion modal (User Story 3)", () => {
     // カード自体には操作可能な要素がなく、カード全体のタップで編集
     // モーダルが開く。
     await user.click(waCard);
+    await skipToResultEntry(user);
     await selectScore(user, "Alice", "1");
     await user.click(screen.getByRole("button", { name: "結果を確定" }));
 
     let modalHeading = await screen.findByRole("heading", {
-      name: "次戦候補",
+      name: /の呼び出し$/,
     });
     let modal = modalHeading.closest(".app-modal") as HTMLElement;
     const firstChips = within(modal).getByRole("group", {
-      name: "次戦の対戦台",
+      name: "対戦台",
     });
     await user.click(within(firstChips).getByRole("button", { name: "卓 2" }));
     expect(
       within(firstChips).getByRole("button", { name: "卓 2" }),
     ).toHaveAttribute("aria-pressed", "true");
 
-    await user.click(within(modal).getByRole("button", { name: "呼び出す" }));
+    await user.click(
+      within(modal).getByRole("button", { name: "呼び出し中にする" }),
+    );
 
     // 次の候補のモーダルでは、直前の対戦台選択が残らず「未設定」に
     // リセットされていること(本来選べないはずの、直前の対戦に対して
     // 選んだ対戦台が選択されたままになってはならない)。
-    modalHeading = await screen.findByRole("heading", { name: "次戦候補" });
+    modalHeading = await screen.findByRole("heading", { name: /の呼び出し$/ });
     modal = modalHeading.closest(".app-modal") as HTMLElement;
     const secondChips = within(modal).getByRole("group", {
-      name: "次戦の対戦台",
+      name: "対戦台",
     });
     expect(
       within(secondChips).getByRole("button", { name: "未設定" }),
@@ -534,18 +596,19 @@ describe("Next-match suggestion modal (User Story 3)", () => {
     // カード自体には操作可能な要素がなく、カード全体のタップで編集
     // モーダルが開く。
     await user.click(waCard);
+    await skipToResultEntry(user);
     await selectScore(user, "Alice", "1");
     await user.click(screen.getByRole("button", { name: "結果を確定" }));
 
     const modalHeading = await screen.findByRole("heading", {
-      name: "次戦候補",
+      name: /の呼び出し$/,
     });
     const modal = modalHeading.closest(".app-modal") as HTMLElement;
     await user.click(within(modal).getByRole("button", { name: "閉じる" }));
 
     // 閉じただけでは、残りの候補があっても自動では再表示されない。
     expect(
-      screen.queryByRole("heading", { name: "次戦候補" }),
+      screen.queryByRole("heading", { name: /の呼び出し$/ }),
     ).not.toBeInTheDocument();
 
     // ただし候補自体は残っているため、NEXTカードの「卓を選んで呼び出す」
@@ -565,25 +628,26 @@ describe("Next-match suggestion modal (User Story 3)", () => {
     // カード自体には操作可能な要素がなく、カード全体のタップで編集
     // モーダルが開く。
     await user.click(waCard);
+    await skipToResultEntry(user);
     await selectScore(user, "Alice", "1");
     await user.click(screen.getByRole("button", { name: "結果を確定" }));
 
     const firstModalHeading = await screen.findByRole("heading", {
-      name: "次戦候補",
+      name: /の呼び出し$/,
     });
     const firstModal = firstModalHeading.closest(".app-modal") as HTMLElement;
     await user.click(
       within(firstModal).getByRole("button", { name: "閉じる" }),
     );
     expect(
-      screen.queryByRole("heading", { name: "次戦候補" }),
+      screen.queryByRole("heading", { name: /の呼び出し$/ }),
     ).not.toBeInTheDocument();
 
     await user.click(
       screen.getByRole("button", { name: "卓を選んで呼び出す" }),
     );
     expect(
-      await screen.findByRole("heading", { name: "次戦候補" }),
+      await screen.findByRole("heading", { name: /の呼び出し$/ }),
     ).toBeInTheDocument();
   });
 

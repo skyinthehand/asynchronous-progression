@@ -4,9 +4,10 @@ import type { MatchCard } from "../../src/domain/entities/matchCard.js";
 import {
   assignStationToSet,
   buildReportBracketSetInput,
+  createStation,
   fetchEventRules,
-  fetchNextMatch,
   fetchPoolDetail,
+  fetchStationList,
   fetchStations,
   listMyTournaments,
   listPhasePools,
@@ -198,6 +199,69 @@ describe("Q1c: listPhasePools", () => {
 });
 
 describe("Q2: fetchPoolDetail", () => {
+  it("orders entrants by slotIndex, which set-level scores rely on (010 #5)", async () => {
+    const client = fakeClient({
+      phaseGroup: {
+        id: 1000,
+        displayIdentifier: "Pool 1",
+        bracketType: "DOUBLE_ELIMINATION",
+        sets: {
+          nodes: [
+            {
+              id: 5000,
+              identifier: "F",
+              round: 1,
+              station: null,
+              slots: [
+                { slotIndex: 1, entrant: { id: 2, name: "Bob" } },
+                { slotIndex: 0, entrant: { id: 1, name: "Alice" } },
+              ],
+              winnerId: null,
+              displayScore: null,
+              state: 1,
+            },
+          ],
+        },
+      },
+    });
+    expect((await fetchPoolDetail(client, "1000")).matchCards[0]).toMatchObject(
+      { entrant1Id: "1", entrant2Id: "2" },
+    );
+  });
+
+  it("maps completedAt (UNIX seconds) to an ISO string, or null (009-call-order-fairness)", async () => {
+    const set = (completedAt: unknown) => ({
+      id: 5000,
+      identifier: "F",
+      round: 1,
+      station: null,
+      slots: [
+        { entrant: { id: 1, name: "Alice" } },
+        { entrant: { id: 2, name: "Bob" } },
+      ],
+      winnerId: 1,
+      displayScore: "2-0",
+      state: 3,
+      ...(completedAt === undefined ? {} : { completedAt }),
+    });
+    for (const [value, expected] of [
+      [1792497996, new Date(1792497996 * 1000).toISOString()],
+      [null, null],
+      [undefined, null],
+    ] as const) {
+      const client = fakeClient({
+        phaseGroup: {
+          id: 1000,
+          displayIdentifier: "Pool 1",
+          bracketType: "DOUBLE_ELIMINATION",
+          sets: { nodes: [set(value)] },
+        },
+      });
+      const detail = await fetchPoolDetail(client, "1000");
+      expect(detail.matchCards[0]?.completedAt).toBe(expected);
+    }
+  });
+
   it("maps PhaseGroup.sets into MatchCard/Entrant domain objects", async () => {
     const client = fakeClient({
       phaseGroup: {
@@ -360,6 +424,9 @@ describe("Q2: fetchPoolDetail", () => {
 
     const detail = await fetchPoolDetail(client, "1000");
     expect(detail.matchCards[0].isStreamed).toBe(true);
+    // 006-stream-unassign-for-result: 配信のIDも持ち、上書きの記録は付かない。
+    expect(detail.matchCards[0].streamId).toBe("999");
+    expect(detail.matchCards[0].streamOverride).toBeNull();
   });
 
   it("maps each slot's prereqPlacement (1=winner, 2=loser) to entrant1/2SourcePlacement (grand final reset, 2026-11-08)", async () => {
@@ -590,6 +657,7 @@ describe("Q2: fetchPoolDetail", () => {
 
     const detail = await fetchPoolDetail(client, "1000");
     expect(detail.matchCards[0].isStreamed).toBe(false);
+    expect(detail.matchCards[0].streamId).toBeNull();
   });
 
   it("treats a missing stream field (older fixture shape) as isStreamed: false", async () => {
@@ -617,6 +685,7 @@ describe("Q2: fetchPoolDetail", () => {
 
     const detail = await fetchPoolDetail(client, "1000");
     expect(detail.matchCards[0].isStreamed).toBe(false);
+    expect(detail.matchCards[0].streamId).toBeNull();
   });
 
   it("maps slot prereqType/prereqId into entrantSourceMatchId for bracket connector lines (FR-023)", async () => {
@@ -892,46 +961,6 @@ describe("Q2: fetchPoolDetail", () => {
   });
 });
 
-describe("Q3: fetchNextMatch", () => {
-  it("returns the opponent and table when a next set exists", async () => {
-    const client = fakeClient({
-      entrant: {
-        paginatedSets: {
-          nodes: [
-            {
-              station: { number: 7 },
-              slots: [
-                { entrant: { id: "e1", name: "Alice" } },
-                { entrant: { id: "e9", name: "Dana" } },
-              ],
-            },
-          ],
-        },
-      },
-    });
-
-    const result = await fetchNextMatch(client, "e1");
-    expect(result).toEqual({
-      opponentName: "Dana",
-      tableNumber: "7",
-      confirmed: true,
-    });
-  });
-
-  it("returns an unconfirmed result when no next set is available", async () => {
-    const client = fakeClient({
-      entrant: { paginatedSets: { nodes: [] } },
-    });
-
-    const result = await fetchNextMatch(client, "e1");
-    expect(result).toEqual({
-      opponentName: null,
-      tableNumber: null,
-      confirmed: false,
-    });
-  });
-});
-
 describe("Q4: fetchEventRules", () => {
   // ユーザーフィードバック(2026-08-15): 参照した非公式スキーマ文書は
   // rulesMarkdownを配列型としていたが、実機で確認した実際のレスポンスは
@@ -981,7 +1010,7 @@ describe("M1: reportMatchResult", () => {
     ).rejects.toThrow();
   });
 
-  it("sends gameData/isDQ as mutation variables (2026-08-13: score was not being transmitted)", async () => {
+  it("sends the set score as mutation variables (010 #5)", async () => {
     const requestMock = vi.fn().mockResolvedValue({
       reportBracketSet: [
         { id: 5000, winnerId: 1, displayScore: "3-1", state: 3 },
@@ -992,56 +1021,37 @@ describe("M1: reportMatchResult", () => {
     await reportMatchResult(client, {
       setId: "5000",
       winnerId: "1",
-      isDQ: false,
-      gameData: [
-        { gameNum: 1, winnerId: "1" },
-        { gameNum: 2, winnerId: "1" },
-        { gameNum: 3, winnerId: "1" },
-        { gameNum: 4, winnerId: "2" },
-      ],
+      entrant1Score: 3,
+      entrant2Score: 1,
     });
 
     expect(requestMock).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        setId: "5000",
-        winnerId: "1",
-        isDQ: false,
-        gameData: [
-          { gameNum: 1, winnerId: "1" },
-          { gameNum: 2, winnerId: "1" },
-          { gameNum: 3, winnerId: "1" },
-          { gameNum: 4, winnerId: "2" },
-        ],
-      }),
+      expect.stringContaining("entrant1Score: $entrant1Score"),
+      { setId: "5000", winnerId: "1", entrant1Score: 3, entrant2Score: 1 },
     );
   });
 });
 
 describe("buildReportBracketSetInput", () => {
-  it("builds gameData sized by entrant1Score+entrant2Score wins, entrant1's wins first", () => {
+  it("sends only the number of games won by each entrant (010 #5)", () => {
     const card = makeCard({
       entrant1Id: "e1",
       entrant2Id: "e2",
-      winnerId: "e1",
-      entrant1Score: 3,
-      entrant2Score: 1,
+      winnerId: "e2",
+      entrant1Score: 1,
+      entrant2Score: 3,
     });
 
+    // isDQ・gameData はスコアと併用できないため、含めない。
     expect(buildReportBracketSetInput(card)).toEqual({
       setId: "set-1",
-      winnerId: "e1",
-      isDQ: false,
-      gameData: [
-        { gameNum: 1, winnerId: "e1" },
-        { gameNum: 2, winnerId: "e1" },
-        { gameNum: 3, winnerId: "e1" },
-        { gameNum: 4, winnerId: "e2" },
-      ],
+      winnerId: "e2",
+      entrant1Score: 1,
+      entrant2Score: 3,
     });
   });
 
-  it("sends isDQ:true with no gameData when a DQ decided the match", () => {
+  it("sends isDQ:true with no score when a DQ decided the match", () => {
     const card = makeCard({
       entrant1Id: "e1",
       entrant2Id: "e2",
@@ -1056,7 +1066,7 @@ describe("buildReportBracketSetInput", () => {
     });
   });
 
-  it("sends no gameData when only the winner is known (W, score unknown)", () => {
+  it("sends no score when only the winner is known (W, score unknown)", () => {
     const card = makeCard({
       entrant1Id: "e1",
       entrant2Id: "e2",
@@ -1101,6 +1111,90 @@ describe("Q5: fetchStations", () => {
     });
 
     expect(await fetchStations(client, "impact-major-4")).toEqual([]);
+  });
+});
+
+describe("Q5': fetchStationList (007-add-station-from-picker)", () => {
+  it("returns the tournament id together with the stations", async () => {
+    const requestMock = vi.fn().mockResolvedValue({
+      tournament: {
+        id: 77,
+        stations: {
+          nodes: [
+            { id: 900, number: 1 },
+            { id: 901, number: null },
+          ],
+        },
+      },
+    });
+    const client = { request: requestMock } as unknown as GraphQLClient;
+
+    expect(await fetchStationList(client, "impact-major-4")).toEqual({
+      tournamentId: "77",
+      stations: [{ stationId: "900", number: "1" }],
+      truncated: false,
+    });
+    expect(requestMock.mock.calls[0]?.[0]).toContain("id");
+  });
+
+  it("sets truncated when the page is full", async () => {
+    const nodes = Array.from({ length: 100 }, (_, index) => ({
+      id: 1000 + index,
+      number: index + 1,
+    }));
+    const client = fakeClient({
+      tournament: { id: "77", stations: { nodes } },
+    });
+
+    expect((await fetchStationList(client, "t")).truncated).toBe(true);
+  });
+
+  it("throws when the tournament is missing", async () => {
+    await expect(
+      fetchStationList(fakeClient({ tournament: null }), "t"),
+    ).rejects.toThrow();
+  });
+
+  it("throws when the tournament id is missing", async () => {
+    await expect(
+      fetchStationList(
+        fakeClient({ tournament: { stations: { nodes: [] } } }),
+        "t",
+      ),
+    ).rejects.toThrow();
+  });
+});
+
+describe("M5: createStation (007-add-station-from-picker)", () => {
+  it("sends tournamentId and the integer number, and maps the response", async () => {
+    const requestMock = vi
+      .fn()
+      .mockResolvedValue({ upsertStation: { id: 950, number: 12 } });
+    const client = { request: requestMock } as unknown as GraphQLClient;
+
+    expect(await createStation(client, "77", 12)).toEqual({
+      stationId: "950",
+      number: "12",
+    });
+    expect(requestMock).toHaveBeenCalledWith(
+      expect.stringContaining("upsertStation"),
+      { tournamentId: "77", number: 12 },
+    );
+  });
+
+  it("falls back to the input number when the response has none", async () => {
+    const client = fakeClient({ upsertStation: { id: "950", number: null } });
+
+    expect(await createStation(client, "77", 12)).toEqual({
+      stationId: "950",
+      number: "12",
+    });
+  });
+
+  it("throws when upsertStation is null", async () => {
+    await expect(
+      createStation(fakeClient({ upsertStation: null }), "77", 12),
+    ).rejects.toThrow();
   });
 });
 

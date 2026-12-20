@@ -18,7 +18,7 @@ async function resetDb() {
 }
 
 async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByText(/進行ルールをまだ取得できていません/);
+  await screen.findByText(/進行ルールが設定されていません/);
   await user.click(screen.getByRole("button", { name: "内容を確認しました" }));
 }
 
@@ -50,6 +50,7 @@ async function seedPool(matchCards: Record<string, unknown>[]) {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers: [],
   });
   for (const [id, name] of [
@@ -64,7 +65,6 @@ async function seedPool(matchCards: Record<string, unknown>[]) {
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -130,6 +130,26 @@ describe("Score/DQ based result entry (User Story 1)", () => {
 
     expect(await screen.findByText(/勝者: Alice/)).toBeInTheDocument();
     expect(screen.getByText(/\(3-1\)/)).toBeInTheDocument();
+  });
+
+  it("records when the result was confirmed (009-call-order-fairness)", async () => {
+    await seedPool([baseCard({})]);
+    const user = userEvent.setup();
+    render(<App />);
+    await acknowledgeNotice(user);
+    await screen.findByText("R1-1");
+
+    const before = Date.now();
+    await selectScore(user, document.body, "Alice", "2");
+    await selectScore(user, document.body, "Bob", "0");
+    await user.click(screen.getByRole("button", { name: "結果を確定" }));
+    await screen.findByText(/勝者: Alice/);
+
+    const card = await (await getDb()).get("matchCards", "card-1");
+    expect(card?.completedAt).toEqual(expect.any(String));
+    expect(Date.parse(card?.completedAt ?? "")).toBeGreaterThanOrEqual(
+      before - 1000,
+    );
   });
 
   it("auto-fills the unfilled side with 0 (Acceptance Scenario 2)", async () => {

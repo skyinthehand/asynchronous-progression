@@ -6,6 +6,7 @@ import {
   computeIsLocked,
   recomputeIsLocked,
 } from "../../domain/rules/editLock.js";
+import { finalMatchSide } from "../../domain/rules/finalMatch.js";
 import {
   advanceWinner,
   reconcileAdvancement,
@@ -19,11 +20,16 @@ import { computeIsPreviewMode } from "../../domain/rules/previewMode.js";
 import { generateRoundRobinMatchCards } from "../../domain/rules/roundRobinGenerator.js";
 import { isStreamLocked } from "../../domain/rules/streamLock.js";
 import { isTableOccupied } from "../../domain/rules/tableAssignment.js";
-import { addStaffAssignment } from "../../infra/storage/adminRepository.js";
+import { createStartggClient } from "../../infra/startgg/client.js";
+import {
+  addStaffAssignment,
+  getNotice,
+} from "../../infra/storage/adminRepository.js";
 import { getStartggConfig } from "../../infra/storage/adminRepository.js";
 import {
   getEntrantsByPool,
   saveEntrant,
+  saveEntrants,
 } from "../../infra/storage/entrantRepository.js";
 import {
   getMatchCardsByPool,
@@ -31,6 +37,21 @@ import {
   saveMatchCards,
 } from "../../infra/storage/matchCardRepository.js";
 import { getPool, savePool } from "../../infra/storage/poolRepository.js";
+import {
+  type AddStationResult,
+  addStation,
+  applyAddedStation,
+  suggestStationNumberForInput,
+} from "../stations/addStation.js";
+import {
+  type StreamOverrideResult,
+  overrideStream as overrideStreamOnStartgg,
+} from "../streamOverride/overrideStream.js";
+import { runSync } from "../sync/syncRunner.js";
+import {
+  requestSyncStatusRefresh,
+  subscribeSyncStatusRefresh,
+} from "../sync/syncStatusRefresh.js";
 import type { MatchResultSubmission } from "./ScoreEntryForm.js";
 
 /**
@@ -43,6 +64,12 @@ import type { MatchResultSubmission } from "./ScoreEntryForm.js";
  */
 const RELOAD_POLL_INTERVAL_MS = 5_000;
 
+export interface FinalMatchNotice {
+  matchCardId: string;
+  side: "WINNERS" | "LOSERS";
+  message: string;
+}
+
 interface UsePoolProgressResult {
   loading: boolean;
   poolId: string | null;
@@ -53,6 +80,8 @@ interface UsePoolProgressResult {
     entrantId: string,
     attendance: Attendance,
   ) => Promise<void>;
+  /** 点呼で、出欠が未確認の選手だけをまとめて出席にする。 */
+  recordAllPresent: () => Promise<void>;
   startAwayPeriod: (entrantId: string, reason: string | null) => Promise<void>;
   endAwayPeriod: (entrantId: string) => Promise<void>;
   recordStaffAssignment: (staffName: string) => Promise<void>;
@@ -61,11 +90,36 @@ interface UsePoolProgressResult {
     result: MatchResultSubmission,
   ) => Promise<void>;
   completeOnboarding: () => Promise<void>;
+  /**
+   * 010-usability-signifiers(#2): 予選の最後の対戦を確定したときに出す案内
+   * (確認するまで null 以外)。
+   */
+  finalMatchNotice: FinalMatchNotice | null;
+  acknowledgeFinalMatchNotice: () => Promise<void>;
+  /** 010-usability-signifiers: 注意事項を選手に説明し終えたことを記録する。 */
+  markNoticeExplained: () => Promise<void>;
   /** 占有中の対戦台であれば何もせずfalseを返す(FR-014)。成功時はtrue。 */
   assignTable: (
     matchCardId: string,
     tableNumber: string | null,
   ) => Promise<boolean>;
+  /**
+   * 007-add-station-from-picker: 番号を入れて対戦台をプールに追加し、その
+   * 対戦カードに割り当てる。start.ggに無ければ登録し、つながらなければ
+   * 未登録として追加する(同期で登録する)。
+   */
+  addTable: (matchCardId: string, input: string) => Promise<AddStationResult>;
+  /** 対戦台を追加するときの番号の初期値。 */
+  suggestTableNumber: () => Promise<string>;
+  /**
+   * 006-stream-unassign-for-result: 配信台で進める予定だった対戦に、start.gg
+   * 上で対戦台を割り当てて対戦台での進行に切り替える(成功時のみ配信ロックが
+   * 外れる)。start.gg側で既に結果が確定していれば上書きせず同期する。
+   */
+  overrideStream: (
+    matchCardId: string,
+    tableNumber: string,
+  ) => Promise<StreamOverrideResult>;
   /**
    * FR-017/FR-018/FR-026: 対戦台単位(複数)に、現在提示できる次戦候補の
    * 一覧。対戦カード一覧・組合せ図の強調表示(MatchCardList.tsx)と同じ
@@ -75,18 +129,23 @@ interface UsePoolProgressResult {
   /**
    * FR-022: 結果確定直後、次戦候補が1件以上あれば自動的にtrueになる。
    * ユーザーフィードバック: 結果確定によって複数の対戦が同時に進行可能に
-   * なった場合、「呼び出す」を押すたびに残りの候補へ自動的に進む(全て
+   * なった場合、呼び出す・進行中にするたびに残りの候補へ自動的に進む(全て
    * 表示し終えるか閉じるまでモーダルが開いたまま)。ただしモーダルを
    * 何も選ばずに閉じた場合は、残りの候補があっても自動では再表示しない
-   * (「次戦候補」ボタン(openSuggestionModal)から手動で開き直す)。
+   * (「今やること」(openSuggestionModal)から手動で開き直す)。
    */
   suggestionModalOpen: boolean;
-  /** 次戦候補が残っている場合に、モーダルを手動で開き直す(ツールバーの「次戦候補」ボタン用)。 */
+  /** 次戦候補が残っている場合に、モーダルを手動で開く(「今やること」・台状況用)。 */
   openSuggestionModal: () => void;
-  /** FR-024: サジェストされた対戦を「進行中」に変更する(対戦台番号は任意)。 */
-  callSuggestedMatch: (
+  /**
+   * FR-024: 呼び出しのモーダルから、対戦を「呼び出し中」または「進行中」に
+   * する(対戦台は選んだものをそのまま保存する。選ばなければ未設定)。
+   * 次の候補が残っていれば、続けて次の候補のモーダルを開く。
+   */
+  callMatch: (
     matchCardId: string,
     tableNumber: string | null,
+    status: "CALLED" | "IN_PROGRESS",
   ) => Promise<void>;
   /** FR-025: モーダルを何も選ばずに閉じる。 */
   dismissSuggestion: () => void;
@@ -133,6 +192,8 @@ export function usePoolProgress(): UsePoolProgressResult {
   const [entrants, setEntrants] = useState<Entrant[]>([]);
   const [matchCards, setMatchCards] = useState<MatchCard[]>([]);
   const [suggestionModalOpen, setSuggestionModalOpen] = useState(false);
+  const [finalMatchNotice, setFinalMatchNotice] =
+    useState<FinalMatchNotice | null>(null);
   // MatchCardList.tsxの強調表示と同じ計算を都度そのまま使う(専用のstateに
   // 保持しない。永続化された対戦カード一覧から常に導出可能なため)。
   const nextMatchSuggestions = computeNextMatchSuggestions(
@@ -201,8 +262,13 @@ export function usePoolProgress(): UsePoolProgressResult {
     const intervalId = setInterval(() => {
       void reload(poolId);
     }, RELOAD_POLL_INTERVAL_MS);
+    // 同期が終わったら、次の読み直しを待たずに画面へ反映する。
+    const unsubscribe = subscribeSyncStatusRefresh(() => {
+      void reload(poolId);
+    });
     return () => {
       clearInterval(intervalId);
+      unsubscribe();
     };
   }, [poolId, reload]);
 
@@ -222,6 +288,23 @@ export function usePoolProgress(): UsePoolProgressResult {
     },
     [entrants],
   );
+
+  const recordAllPresent = useCallback(async () => {
+    const recordedAt = new Date().toISOString();
+    const updated = entrants
+      .filter((entrant) => entrant.attendance === "UNKNOWN")
+      .map((entrant) => ({
+        ...entrant,
+        attendance: "PRESENT" as const,
+        attendanceRecordedAt: recordedAt,
+      }));
+    if (updated.length === 0) return;
+    await saveEntrants(updated);
+    const byId = new Map(updated.map((entrant) => [entrant.id, entrant]));
+    setEntrants((prev) =>
+      prev.map((entrant) => byId.get(entrant.id) ?? entrant),
+    );
+  }, [entrants]);
 
   const startAwayPeriod = useCallback(
     async (entrantId: string, reason: string | null) => {
@@ -282,8 +365,14 @@ export function usePoolProgress(): UsePoolProgressResult {
 
   const recordResult = useCallback(
     async (matchCardId: string, result: MatchResultSubmission) => {
-      if (isPreviewMode) return;
-      const target = matchCards.find((card) => card.id === matchCardId);
+      if (isPreviewMode || !poolId) return;
+      // 画面の表示は同期より遅れることがある。送信済みかどうかを古い表示で
+      // 判断すると、送信直後の修正が「未送信の結果」として扱われ、次の同期で
+      // 破棄されるため、保存済みの最新のカードを読み直して判断する。
+      const latestCards = recomputeIsLocked(
+        reconcileAdvancement(await getMatchCardsByPool(poolId)),
+      );
+      const target = latestCards.find((card) => card.id === matchCardId);
       if (!target || target.isLocked) return;
       // 005-stream-match-lock FR-004: 配信台が設定されている対戦カードは
       // 新規確定・結果修正のいずれも不可(このrecordResultは両方から
@@ -324,6 +413,13 @@ export function usePoolProgress(): UsePoolProgressResult {
         winnerId: result.winnerId,
         score: result.score,
         status: "COMPLETED",
+        // 009-call-order-fairness: 結果を新しく確定した時刻(次の対戦の
+        // 候補の先着順に使う)。修正では試合が終わった時刻は変わらないため
+        // 元の値を保つ。
+        completedAt:
+          target.status === "COMPLETED"
+            ? (target.completedAt ?? null)
+            : new Date().toISOString(),
         localOnly: true,
         // 結果確定によりステータスはCOMPLETEDへ確定するため、進行中送信
         // (statusLocalOnly)は不要になる。M1(reportMatchResult)の送信で
@@ -331,7 +427,7 @@ export function usePoolProgress(): UsePoolProgressResult {
         // markSetInProgressへの無意味な再送信が発生してしまう。
         statusLocalOnly: false,
       };
-      const replaced = matchCards.map((card) =>
+      const replaced = latestCards.map((card) =>
         card.id === matchCardId ? updated : card,
       );
       // 後続の対戦カード(entrant1/entrant2SourceMatchIdでこのカードを出場元
@@ -361,9 +457,50 @@ export function usePoolProgress(): UsePoolProgressResult {
         entrants,
       );
       setSuggestionModalOpen(suggestions.length > 0);
+
+      // 010-usability-signifiers(#2): 新しく確定した対戦が予選の最後の対戦
+      // なら、管理画面で設定した説明をポップアップで出す(説明が空・確認済み
+      // なら出さない。結果の修正では出さない)。
+      const side =
+        target.status === "COMPLETED"
+          ? null
+          : finalMatchSide(updated, relocked);
+      if (
+        side &&
+        pool &&
+        !pool.acknowledgedFinalMatchIds.includes(updated.id)
+      ) {
+        const notice = await getNotice(pool.tournamentSlug);
+        const message =
+          side === "WINNERS"
+            ? (notice?.winnersFinalMessage ?? "")
+            : (notice?.losersFinalMessage ?? "");
+        if (message.trim() !== "") {
+          setFinalMatchNotice({ matchCardId: updated.id, side, message });
+        }
+      }
     },
-    [matchCards, pool, isPreviewMode, entrants],
+    [poolId, pool, isPreviewMode, entrants],
   );
+
+  const acknowledgeFinalMatchNotice = useCallback(async () => {
+    if (!finalMatchNotice || !pool) {
+      setFinalMatchNotice(null);
+      return;
+    }
+    const latest = (await getPool(pool.id)) ?? pool;
+    const updatedPool = await savePool({
+      ...latest,
+      acknowledgedFinalMatchIds: [
+        ...latest.acknowledgedFinalMatchIds.filter(
+          (id) => id !== finalMatchNotice.matchCardId,
+        ),
+        finalMatchNotice.matchCardId,
+      ],
+    });
+    setPool(updatedPool);
+    setFinalMatchNotice(null);
+  }, [finalMatchNotice, pool]);
 
   const assignTable = useCallback(
     async (matchCardId: string, tableNumber: string | null) => {
@@ -405,27 +542,26 @@ export function usePoolProgress(): UsePoolProgressResult {
     [matchCards, isPreviewMode],
   );
 
-  const callSuggestedMatch = useCallback(
-    async (matchCardId: string, tableNumber: string | null) => {
+  const callMatch = useCallback(
+    async (
+      matchCardId: string,
+      tableNumber: string | null,
+      status: "CALLED" | "IN_PROGRESS",
+    ) => {
       if (isPreviewMode) return;
       const target = matchCards.find((card) => card.id === matchCardId);
-      if (!target) return;
-      // 005-stream-match-lock: 配信台が設定されている対戦は、そもそも
-      // 次戦候補(nextMatchSuggestion.ts)の対象から除外されるため通常は
-      // ここに来ないが、念のための安全弁として同様にガードする。
+      if (!target || target.status !== "NOT_STARTED") return;
+      // 005-stream-match-lock: 配信台の対戦はモーダル自体を出さないが、
+      // 念のための安全弁として同様にガードする。
       if (isStreamLocked(target)) return;
       const updated: MatchCard = {
         ...target,
-        // ユーザーフィードバック(2026-11-08): 次戦候補から呼ぶ操作は、
-        // いきなり進行中(緑)にせず「呼び出し中」(黄色)にする。大会では
-        // 呼び出してから選手がそろったのを確認して進行中にする流れで、
-        // 黄色でないとstart.ggから選手へ通知も届かないため。
-        status: "CALLED",
-        tableNumber: tableNumber ?? target.tableNumber,
+        status,
+        tableNumber,
         // ユーザーフィードバック(2026-08-13): 状態の変更・対戦台番号を
         // startgg側にも反映できるようにする(syncRunner.tsのrunSyncが
-        // markSetCalled/assignStationToSetで送信するまでのキュー)。
-        // この操作は状態と対戦台を同時に変更するため、両方のフラグを立てる。
+        // 送信するまでのキュー)。この操作は状態と対戦台を同時に変更する
+        // ため、両方のフラグを立てる。
         statusLocalOnly: true,
         tableLocalOnly: true,
       };
@@ -435,9 +571,8 @@ export function usePoolProgress(): UsePoolProgressResult {
       await saveMatchCard(updated);
       setMatchCards(nextCards);
 
-      // ユーザーフィードバック: 「呼び出す」を押した場合のみ、残りの次戦
-      // 候補があれば続けてモーダルに表示する(閉じた場合は自動再表示
-      // しない、dismissSuggestion参照)。
+      // どこから開いた場合も、残りの次戦候補があれば続けてモーダルに
+      // 表示する(閉じた場合は自動再表示しない、dismissSuggestion参照)。
       const remaining = computeNextMatchSuggestions(
         nextCards,
         pool?.tableNumbers ?? [],
@@ -555,6 +690,100 @@ export function usePoolProgress(): UsePoolProgressResult {
     setPool(updatedPool);
   }, [pool]);
 
+  const updatePoolField = useCallback(
+    async (patch: Partial<Pool>) => {
+      if (!pool) return;
+      const latest = (await getPool(pool.id)) ?? pool;
+      const updatedPool = await savePool({ ...latest, ...patch });
+      setPool(updatedPool);
+    },
+    [pool],
+  );
+
+  const markNoticeExplained = useCallback(
+    () => updatePoolField({ noticeExplainedAt: new Date().toISOString() }),
+    [updatePoolField],
+  );
+
+  const startggClientAndSlug = useCallback(async () => {
+    const config = await getStartggConfig();
+    const tournamentSlug =
+      pool?.tournamentSlug ?? config?.tournamentSlug ?? null;
+    const client = config?.syncToken
+      ? createStartggClient(config.syncToken)
+      : null;
+    return { client, tournamentSlug };
+  }, [pool]);
+
+  const addTable = useCallback(
+    async (matchCardId: string, input: string): Promise<AddStationResult> => {
+      if (!pool) {
+        return { kind: "invalid", message: "プールが読み込まれていません。" };
+      }
+      const { client, tournamentSlug } = await startggClientAndSlug();
+      const result = await addStation({
+        client,
+        tournamentSlug,
+        input,
+        poolTableNumbers: pool.tableNumbers,
+      });
+      if (result.kind !== "added") return result;
+      // 追加中に同期等でプールが更新されている可能性があるため、保存直前に
+      // 読み直したものに反映する。
+      const latestPool = (await getPool(pool.id)) ?? pool;
+      const updatedPool = await savePool(applyAddedStation(latestPool, result));
+      setPool(updatedPool);
+      if (result.registration === "pending") requestSyncStatusRefresh();
+      // 新しい対戦台なので通常は占有中にならない。失敗してもプールへの
+      // 追加は戻さない(start.ggに登録済み、または同期で登録される予定)。
+      await assignTable(matchCardId, result.tableNumber);
+      return result;
+    },
+    [pool, startggClientAndSlug, assignTable],
+  );
+
+  const suggestTableNumber = useCallback(async () => {
+    const { client, tournamentSlug } = await startggClientAndSlug();
+    return suggestStationNumberForInput({
+      client,
+      tournamentSlug,
+      poolTableNumbers: pool?.tableNumbers ?? [],
+    });
+  }, [pool, startggClientAndSlug]);
+
+  const overrideStream = useCallback(
+    async (
+      matchCardId: string,
+      tableNumber: string,
+    ): Promise<StreamOverrideResult> => {
+      const target = matchCards.find((card) => card.id === matchCardId);
+      if (!target || !poolId) {
+        return {
+          kind: "failed",
+          message: "対戦カードが見つかりません。",
+        };
+      }
+      const { client, tournamentSlug } = await startggClientAndSlug();
+      const result = await overrideStreamOnStartgg({
+        client,
+        poolId,
+        tournamentSlug,
+        card: target,
+        tableNumber,
+      });
+      if (result.kind === "overridden") {
+        setMatchCards((prev) =>
+          prev.map((card) => (card.id === matchCardId ? result.card : card)),
+        );
+      } else if (result.kind === "already-completed") {
+        // start.gg側(配信側)の結果を取り込む(spec FR-008)。
+        void runSync().then(() => reload(poolId));
+      }
+      return result;
+    },
+    [matchCards, poolId, startggClientAndSlug, reload],
+  );
+
   return {
     loading,
     poolId,
@@ -562,16 +791,23 @@ export function usePoolProgress(): UsePoolProgressResult {
     entrants,
     matchCards,
     recordAttendance,
+    recordAllPresent,
     startAwayPeriod,
     endAwayPeriod,
     recordStaffAssignment,
     recordResult,
     completeOnboarding,
+    markNoticeExplained,
+    finalMatchNotice,
+    acknowledgeFinalMatchNotice,
     assignTable,
+    addTable,
+    suggestTableNumber,
+    overrideStream,
     nextMatchSuggestions,
     suggestionModalOpen,
     openSuggestionModal,
-    callSuggestedMatch,
+    callMatch,
     dismissSuggestion,
     setInProgress,
     setNotStarted,

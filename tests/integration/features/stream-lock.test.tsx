@@ -29,7 +29,7 @@ async function resetDb() {
 }
 
 async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByText(/進行ルールをまだ取得できていません/);
+  await screen.findByText(/進行ルールが設定されていません/);
   await user.click(screen.getByRole("button", { name: "内容を確認しました" }));
 }
 
@@ -95,6 +95,7 @@ async function seedPool(
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers: ["1"],
   });
   for (const [id, name] of [
@@ -109,7 +110,6 @@ async function seedPool(
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -173,7 +173,7 @@ describe("Stream lock (005-stream-match-lock)", () => {
       if (!card) throw new Error("card not found");
       await user.click(card);
       expect(
-        await screen.findByRole("heading", { name: "Aの編集" }),
+        await screen.findByRole("heading", { name: "Aの呼び出し" }),
       ).toBeInTheDocument();
     });
 
@@ -443,7 +443,17 @@ describe("Stream lock (005-stream-match-lock)", () => {
       const before = (await screen.findByText("A")).closest("li");
       if (!before) throw new Error("card not found");
       expect(within(before).getByText("配信予定")).toBeInTheDocument();
-      expect(before.getAttribute("role")).toBeNull();
+      // 006-stream-unassign-for-result FR-001: 配信予定の対戦はタップで
+      // 配信台を外す確認モーダルを開けるため押せる(編集モーダルは開かない)。
+      await user.click(before);
+      expect(
+        await screen.findByRole("heading", {
+          name: "⚠️ A: 配信台から外して結果を入力しますか?",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("heading", { name: "Aの編集" }),
+      ).not.toBeInTheDocument();
 
       // start.gg側で配信台の設定が解除された状態を、次回の定期同期として
       // 再現する(このアプリはバックグラウンド同期の完了を既に開いている
@@ -473,7 +483,7 @@ describe("Stream lock (005-stream-match-lock)", () => {
       expect(within(after).queryByText("配信予定")).not.toBeInTheDocument();
       await user2.click(after);
       expect(
-        await screen.findByRole("heading", { name: "Aの編集" }),
+        await screen.findByRole("heading", { name: "Aの呼び出し" }),
       ).toBeInTheDocument();
     });
   });

@@ -196,7 +196,6 @@ export function ScoreEntryForm({
         ] as const
       ).map(([entrantId, selection, select]) => {
         const name = entrantName(entrantById, entrantId);
-        const seed = entrantById.get(entrantId)?.seed;
         return (
           <fieldset
             className="score-entry-row"
@@ -204,9 +203,6 @@ export function ScoreEntryForm({
             aria-label={`${name}のスコア`}
           >
             <legend className="score-entry-name-row">
-              {seed !== null && seed !== undefined && (
-                <span className="mono score-entry-seed">{seed}</span>
-              )}
               <span className="score-entry-name">{name}</span>
               {previewWinnerId === entrantId && (
                 <span className="chip dark">勝者</span>

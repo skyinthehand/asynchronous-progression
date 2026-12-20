@@ -19,12 +19,10 @@ interface MatchCardListProps {
     tableNumber: string | null,
   ) => Promise<boolean>;
   onSetInProgress: (matchCardId: string) => void;
-  /**
-   * artifact更新(2026-10-17): 「進行中にする」操作の取り消し。ブラケット
-   * 表示(組合せ図)でのみ使う(総当り表(MatchTable)は到達不能パスのため
-   * 対象外)。
-   */
-  onSetNotStarted: (matchCardId: string) => void;
+  /** 「今やること」の先頭の対戦。 */
+  currentActionCardId: string | null;
+  /** 対戦のモーダルを開く(ブラケット表示)。 */
+  onOpenCard: (matchCardId: string) => void;
   /** ユーザーフィードバック(2026-11-08): 対戦を「呼び出し中」にする。 */
   onSetCalled: (matchCardId: string) => void;
   readOnly?: boolean;
@@ -45,7 +43,8 @@ export function MatchCardList({
   onRecordResult,
   onAssignTable,
   onSetInProgress,
-  onSetNotStarted,
+  currentActionCardId,
+  onOpenCard,
   onSetCalled,
   readOnly,
 }: MatchCardListProps) {
@@ -77,12 +76,9 @@ export function MatchCardList({
       entrantById={entrantById}
       nextCardIds={nextCardIds}
       blockedCardIds={blockedCardIds}
-      onRecordResult={onRecordResult}
+      currentActionCardId={currentActionCardId}
       tableNumbers={tableNumbers}
-      onAssignTable={onAssignTable}
-      onSetInProgress={onSetInProgress}
-      onSetNotStarted={onSetNotStarted}
-      onSetCalled={onSetCalled}
+      onOpenCard={onOpenCard}
       readOnly={readOnly}
     />
   ) : (

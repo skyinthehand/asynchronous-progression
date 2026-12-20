@@ -37,7 +37,7 @@ async function resetDb() {
 }
 
 async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByText(/進行ルールをまだ取得できていません/);
+  await screen.findByText(/進行ルールが設定されていません/);
   await user.click(screen.getByRole("button", { name: "内容を確認しました" }));
 }
 
@@ -134,12 +134,12 @@ describe("Admin mode (User Story 5)", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await screen.findByText(/進行ルールをまだ取得できていません/);
-    expect(screen.getByText("β版")).toBeInTheDocument();
+    await screen.findByText(/進行ルールが設定されていません/);
+    expect(screen.getByText("β2版")).toBeInTheDocument();
 
     await acknowledgeNotice(user);
     await screen.findByText("予選プール進行");
-    expect(screen.getByText("β版")).toBeInTheDocument();
+    expect(screen.getByText("β2版")).toBeInTheDocument();
   });
 
   describe("Reset (2026-08-19)", () => {

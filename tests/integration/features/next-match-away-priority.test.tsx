@@ -18,7 +18,7 @@ async function resetDb() {
 }
 
 async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByText(/進行ルールをまだ取得できていません/);
+  await screen.findByText(/進行ルールが設定されていません/);
   await user.click(screen.getByRole("button", { name: "内容を確認しました" }));
 }
 
@@ -83,6 +83,7 @@ async function seedPool() {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers: [],
   });
   for (const [id, name] of [
@@ -99,7 +100,6 @@ async function seedPool() {
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -140,33 +140,32 @@ describe("Next-match suggestion deprioritizes matches with an away entrant (2026
       screen.getByRole("button", { name: "卓を選んで呼び出す" }),
     );
     const firstModalHeading = await screen.findByRole("heading", {
-      name: "次戦候補",
+      name: /の呼び出し$/,
     });
     const firstModal = firstModalHeading.closest(".app-modal") as HTMLElement;
-    expect(within(firstModal).getByText("R1-1")).toBeInTheDocument();
+    expect(firstModalHeading).toHaveTextContent("R1-1の呼び出し");
     await user.click(
       within(firstModal).getByRole("button", { name: "閉じる" }),
     );
 
     // R1-1の出場者(Alice)を離席にする。
-    await user.click(screen.getByRole("tab", { name: /選手/ }));
-    const aliceRow = screen.getByText("Alice").closest("tr");
+    await user.click(screen.getByRole("button", { name: "点呼・離席" }));
+    const aliceRow = screen.getByText("Alice").closest("li");
     if (!aliceRow) throw new Error("Alice row not found");
     await user.click(
       within(aliceRow).getByRole("button", { name: "離席する" }),
     );
+    await user.click(screen.getByRole("button", { name: "進行に戻る" }));
 
-    // 離席後は、R1-1ではなくR1-2が次戦候補になる(NEXTカードはタブに
-    // 関わらず常時表示されるため、タブを切り替え直す必要はない)。
+    // 離席後は、R1-1ではなくR1-2が次戦候補になる。
     await user.click(
       screen.getByRole("button", { name: "卓を選んで呼び出す" }),
     );
     const modalHeading = await screen.findByRole("heading", {
-      name: "次戦候補",
+      name: /の呼び出し$/,
     });
     const modal = modalHeading.closest(".app-modal") as HTMLElement;
-    expect(within(modal).getByText("R1-2")).toBeInTheDocument();
-    expect(within(modal).queryByText("R1-1")).not.toBeInTheDocument();
+    expect(modalHeading).toHaveTextContent("R1-2の呼び出し");
   });
 
   it("shows the away start time and reason in the next-match modal when the only candidate has an away entrant (2026-08-14)", async () => {
@@ -180,22 +179,23 @@ describe("Next-match suggestion deprioritizes matches with an away entrant (2026
     await acknowledgeNotice(user);
     await screen.findByText("R1-1");
 
-    await user.click(screen.getByRole("tab", { name: /選手/ }));
-    await user.type(screen.getByLabelText("離席理由(任意):"), "トイレ");
-    const aliceRow = screen.getByText("Alice").closest("tr");
+    await user.click(screen.getByRole("button", { name: "点呼・離席" }));
+    await user.type(screen.getByLabelText("離席理由(任意)"), "トイレ");
+    const aliceRow = screen.getByText("Alice").closest("li");
     if (!aliceRow) throw new Error("Alice row not found");
     await user.click(
       within(aliceRow).getByRole("button", { name: "離席する" }),
     );
+    await user.click(screen.getByRole("button", { name: "進行に戻る" }));
 
     await user.click(
       screen.getByRole("button", { name: "卓を選んで呼び出す" }),
     );
     const modalHeading = await screen.findByRole("heading", {
-      name: "次戦候補",
+      name: /の呼び出し$/,
     });
     const modal = modalHeading.closest(".app-modal") as HTMLElement;
-    expect(within(modal).getByText("R1-1")).toBeInTheDocument();
+    expect(modalHeading).toHaveTextContent("R1-1の呼び出し");
     expect(within(modal).getByRole("alert").textContent).toMatch(
       /Aliceが離席中です\(\d{2}:\d{2}〜・トイレ\)/,
     );

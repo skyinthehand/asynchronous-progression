@@ -5,12 +5,14 @@ import { reconcileAdvancement } from "../../domain/rules/matchProgression.js";
 import { statusRank } from "../../domain/rules/matchStatus.js";
 import { computePoolFinished } from "../../domain/rules/poolFinished.js";
 import { isPreviewSetId } from "../../domain/rules/previewId.js";
+import { parseStationNumber } from "../../domain/rules/stationAddition.js";
 import { createStartggClient } from "../../infra/startgg/client.js";
 import {
   assignStationToSet,
   buildReportBracketSetInput,
-  fetchNextMatch,
+  createStation,
   fetchPoolDetail,
+  fetchStationList,
   fetchStations,
   markSetCalled,
   markSetInProgress,
@@ -29,13 +31,14 @@ import {
 } from "../../infra/storage/entrantRepository.js";
 import {
   deleteMatchCards,
+  getMatchCard,
   getMatchCardsByPool,
   getPendingMatchCards,
   saveMatchCard,
   saveMatchCards,
 } from "../../infra/storage/matchCardRepository.js";
 import { getPool, savePool } from "../../infra/storage/poolRepository.js";
-import { syncNotice } from "../notice/noticeSync.js";
+import { requestSyncStatusRefresh } from "./syncStatusRefresh.js";
 import { deriveIsStale } from "./syncStatusRules.js";
 
 /**
@@ -54,6 +57,36 @@ function remoteHasScore(remote: MatchCard): boolean {
 }
 
 export function mergeMatchCard(
+  local: MatchCard | undefined,
+  remote: MatchCard,
+): MatchCard {
+  const merged = mergeMatchCardInner(local, remote);
+  // 006-stream-unassign-for-result: 本ツールで配信台を上書きした記録は
+  // ローカル専用のため、通常のマージ(remoteを展開する)で消えないよう
+  // 引き継ぐ。ただしマージ後の配信が無くなったら消す(後で同じ配信が再び
+  // 割り当てられたときに、外部での新しい割り当てとして再びロックするため)。
+  // 配信の有無・ID自体は、005 と同じく内側のマージの判定に従う(未送信の
+  // 結果がある間はローカルの値を保つ、005 Edge Cases)。
+  const mergedStreamId = merged.streamId ?? null;
+  // 009-call-order-fairness: 完了時刻はローカル(本ツールで確定した時刻)を
+  // 優先する。電波が無いときに入力した結果は送信が遅れ、start.gg側の
+  // 完了時刻が実際に試合が終わった時刻より遅くなるため。未完了なら消す。
+  const completedAt =
+    merged.status !== "COMPLETED"
+      ? null
+      : (local?.completedAt ?? remote.completedAt ?? null);
+  return {
+    ...merged,
+    completedAt,
+    streamId: mergedStreamId,
+    streamOverride:
+      mergedStreamId === null || !merged.isStreamed
+        ? null
+        : (local?.streamOverride ?? null),
+  };
+}
+
+function mergeMatchCardInner(
   local: MatchCard | undefined,
   remote: MatchCard,
 ): MatchCard {
@@ -98,7 +131,7 @@ export function mergeMatchCard(
               discardedAt: new Date().toISOString(),
             },
           };
-    return mergeMatchCard(
+    return mergeMatchCardInner(
       { ...discarded, localOnly: false, correctionOf: null },
       remote,
     );
@@ -191,8 +224,100 @@ function mergeEntrant(local: Entrant | undefined, remote: Entrant): Entrant {
     attendanceRecordedAt: local.attendanceRecordedAt,
     awayPeriods: local.awayPeriods,
     poolFinished: local.poolFinished,
-    nextMatch: local.nextMatch,
   };
+}
+
+/**
+ * 007-add-station-from-picker FR-007b: start.ggにまだ登録されていない
+ * 対戦台(Pool.pendingStationNumbers)を登録する(contracts/
+ * startgg-upsert-station.md「同期での未登録の対戦台の登録」)。同じ番号が
+ * start.ggに既にあれば新しくは作らずにそれを使う。登録できた・既にあった
+ * 番号は未登録の一覧から外して保存し、番号→station idを返す(割り当ての
+ * 送信に使う)。失敗はpushErrorsに加え、その番号は未登録のまま残す
+ * (次の同期で再試行する)。
+ */
+async function registerPendingStations(
+  client: ReturnType<typeof createStartggClient>,
+  poolId: string,
+  tournamentSlug: string | null,
+  pushErrors: string[],
+): Promise<{ resolved: Map<string, string>; stillPending: Set<string> }> {
+  const resolved = new Map<string, string>();
+  const pool = await getPool(poolId);
+  const pending = pool?.pendingStationNumbers ?? [];
+  if (!pool || pending.length === 0) {
+    return { resolved, stillPending: new Set() };
+  }
+  const reasonPrefix = (number: string) => `対戦台 ${number}`;
+  if (!tournamentSlug) {
+    pushErrors.push(
+      `${reasonPrefix(pending.join("・"))}: 大会が設定されていないため登録できません`,
+    );
+    return { resolved, stillPending: new Set(pending) };
+  }
+  let list: Awaited<ReturnType<typeof fetchStationList>>;
+  try {
+    list = await fetchStationList(client, tournamentSlug);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    pushErrors.push(`${reasonPrefix(pending.join("・"))}: ${reason}`);
+    return { resolved, stillPending: new Set(pending) };
+  }
+  if (list.truncated) {
+    pushErrors.push(
+      `${reasonPrefix(pending.join("・"))}: start.ggの対戦台が多すぎるため、登録済みかどうかを確認できません`,
+    );
+    return { resolved, stillPending: new Set(pending) };
+  }
+
+  const stillPending = new Set<string>();
+  for (const number of pending) {
+    const value = parseStationNumber(number);
+    const existing = list.stations.find(
+      (station) =>
+        station.number === number ||
+        (value !== null && parseStationNumber(station.number) === value),
+    );
+    if (existing) {
+      resolved.set(number, existing.stationId);
+      continue;
+    }
+    if (value === null) {
+      // 追加時に検証しているため通常は起きない。
+      pushErrors.push(`${reasonPrefix(number)}: 番号が正しくありません`);
+      stillPending.add(number);
+      continue;
+    }
+    try {
+      const created = await createStation(client, list.tournamentId, value);
+      resolved.set(number, created.stationId);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      pushErrors.push(`${reasonPrefix(number)}: ${reason}`);
+      stillPending.add(number);
+    }
+  }
+
+  if (resolved.size > 0) {
+    // 登録中に管理画面等でプールが変わっている可能性があるため読み直す。
+    const latest = (await getPool(poolId)) ?? pool;
+    await savePool({
+      ...latest,
+      pendingStationNumbers: latest.pendingStationNumbers.filter(
+        (number) => !resolved.has(number),
+      ),
+    });
+  }
+  return { resolved, stillPending };
+}
+
+/** 未反映の件数: 送信待ちの対戦カード+start.ggに未登録の対戦台。 */
+async function countPendingChanges(poolId: string): Promise<number> {
+  const [cards, pool] = await Promise.all([
+    getPendingMatchCards(poolId),
+    getPool(poolId),
+  ]);
+  return cards.length + (pool?.pendingStationNumbers.length ?? 0);
 }
 
 export interface SyncResult {
@@ -225,6 +350,9 @@ export function runSync(): Promise<SyncResult> {
   if (!inFlightSync) {
     inFlightSync = runSyncOnce().finally(() => {
       inFlightSync = null;
+      // 007-add-station-from-picker: 未登録の対戦台の注意書き等を、同期の
+      // 結果に合わせてすぐ更新する。
+      requestSyncStatusRefresh();
     });
     return inFlightSync;
   }
@@ -253,8 +381,19 @@ async function runSyncOnce(): Promise<SyncResult> {
     // への送信)が同期処理全体(他の対戦の送信・以降のfetchPoolDetail)を
     // 中断させ、「未反映N件」が減らず溜まり続ける原因になっていた。
     // 各カードを個別に試行し、失敗を蓄積して次のカードへ処理を継続する。
-    const pending = await getPendingMatchCards(poolId);
     const pushErrors: string[] = [];
+
+    // 007-add-station-from-picker FR-007b: 未登録の対戦台は、対戦カードの
+    // 送信(対戦台の割り当て)より前に登録する。登録できた番号のIDは
+    // 下のresolveStationIdの対応表にも入れる。
+    const stationRegistration = await registerPendingStations(
+      client,
+      poolId,
+      tournamentSlug,
+      pushErrors,
+    );
+
+    const pending = await getPendingMatchCards(poolId);
 
     // ユーザーフィードバック(2026-08-13): 「進行中にする」操作の対戦台
     // 番号(単純な数値ラベル)をstartggのassignStationへ渡すには、station
@@ -262,6 +401,10 @@ async function runSyncOnce(): Promise<SyncResult> {
     // カードが実際にある場合のみ(かつ1回だけ)取得する。
     let stationIdByNumber: Map<string, string> | null = null;
     async function resolveStationId(number: string): Promise<string | null> {
+      // 007-add-station-from-picker: この同期で登録した(または既にあった)
+      // 未登録の対戦台は、一覧を取り直さずにそのIDを使う。
+      const registeredId = stationRegistration.resolved.get(number);
+      if (registeredId) return registeredId;
       if (!tournamentSlug) return null;
       if (stationIdByNumber === null) {
         const stations = await fetchStations(client, tournamentSlug);
@@ -325,14 +468,27 @@ async function runSyncOnce(): Promise<SyncResult> {
             client,
             buildReportBracketSetInput(card),
           );
-          await saveMatchCard({
-            ...card,
-            winnerId: outcome.winnerId ?? card.winnerId,
-            score: outcome.score ?? card.score,
-            status: outcome.status,
-            localOnly: false,
-            correctionOf: null,
-          });
+          const latest = (await getMatchCard(card.id)) ?? card;
+          if (latest.editHistory.length !== card.editHistory.length) {
+            // 送信中に結果が修正された: 修正を消さずに残し、いま送った結果の
+            // 修正として次の同期で送る。
+            await saveMatchCard({
+              ...latest,
+              correctionOf: {
+                winnerId: outcome.winnerId ?? card.winnerId,
+                score: outcome.score ?? card.score,
+              },
+            });
+          } else {
+            await saveMatchCard({
+              ...latest,
+              winnerId: outcome.winnerId ?? card.winnerId,
+              score: outcome.score ?? card.score,
+              status: outcome.status,
+              localOnly: false,
+              correctionOf: null,
+            });
+          }
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
           pushErrors.push(`${card.identifier}: ${reason}`);
@@ -348,7 +504,7 @@ async function runSyncOnce(): Promise<SyncResult> {
       // なくなる不具合があった)。両方が保留中の場合に片方の保存で
       // もう片方のクリア結果を巻き戻さないよう、保存のたびに最新の
       // カードを保持し直す。
-      let latestCard = card;
+      let latestCard = (await getMatchCard(card.id)) ?? card;
       const remoteStatus = remoteCardById.get(latestCard.id)?.status;
       if (
         latestCard.statusLocalOnly &&
@@ -363,7 +519,12 @@ async function runSyncOnce(): Promise<SyncResult> {
           } else if (latestCard.status === "IN_PROGRESS") {
             await markSetInProgress(client, latestCard.id);
           }
-          latestCard = { ...latestCard, statusLocalOnly: false };
+          // 送信中に画面で変更された内容を、送信前の値で上書きしない。
+          const current = (await getMatchCard(card.id)) ?? latestCard;
+          latestCard =
+            current.status === latestCard.status
+              ? { ...current, statusLocalOnly: false }
+              : current;
           await saveMatchCard(latestCard);
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
@@ -371,7 +532,13 @@ async function runSyncOnce(): Promise<SyncResult> {
         }
       }
 
-      if (latestCard.tableLocalOnly) {
+      // 007-add-station-from-picker: 割り当てた対戦台がまだstart.ggに未登録
+      // なら、割り当ての送信は保留する(tableLocalOnlyのまま残し、エラーにも
+      // しない。未登録であることは別途注意書きで知らせている)。
+      const tableStillPending =
+        latestCard.tableNumber !== null &&
+        stationRegistration.stillPending.has(latestCard.tableNumber);
+      if (latestCard.tableLocalOnly && !tableStillPending) {
         // 対戦台番号がローカル独自の値でstart.gg側に対応するstationが
         // 存在しない場合は、そのカードのstation割り当てだけを諦める
         // (エラーにはしない)。
@@ -382,7 +549,11 @@ async function runSyncOnce(): Promise<SyncResult> {
               await assignStationToSet(client, latestCard.id, stationId);
             }
           }
-          latestCard = { ...latestCard, tableLocalOnly: false };
+          const current = (await getMatchCard(card.id)) ?? latestCard;
+          latestCard =
+            current.tableNumber === latestCard.tableNumber
+              ? { ...current, tableLocalOnly: false }
+              : current;
           await saveMatchCard(latestCard);
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
@@ -410,38 +581,10 @@ async function runSyncOnce(): Promise<SyncResult> {
     const mergedCards = recomputeIsLocked(
       reconcileAdvancement(mergedCardsBeforeReconcile),
     );
-    const mergedEntrantsBeforeNextMatch = detail.entrants.map((remote) =>
-      mergeEntrant(localEntrantById.get(remote.id), remote),
-    );
-
-    // FR-018/FR-019: プールを終えた選手について、次戦(後続フェーズ配置)を
-    // Q3で取得しキャッシュしておく(オフライン時にも表示できるように)。
-    const mergedEntrants = await Promise.all(
-      mergedEntrantsBeforeNextMatch.map(async (entrant) => {
-        const poolFinished = computePoolFinished(entrant.id, mergedCards);
-        if (!poolFinished) {
-          return { ...entrant, poolFinished };
-        }
-        // ユーザーフィードバック(2026-10-20): 次のセット自体が見つかって
-        // いても(confirmed)、対戦相手はstart.gg側で後から確定する。相手が
-        // 確定するまでは取得し直す(以前はconfirmedの時点で以後一切取得
-        // し直さず、「不明」のまま更新されなかった)。対戦台は運用上
-        // 割り当てないこともあり、待ち続けるとプール終了選手の人数分の
-        // リクエストが毎回続いてしまうため、条件に含めない。
-        if (
-          entrant.nextMatch?.confirmed &&
-          entrant.nextMatch.opponentName !== null
-        ) {
-          return { ...entrant, poolFinished };
-        }
-        try {
-          const nextMatch = await fetchNextMatch(client, entrant.id);
-          return { ...entrant, poolFinished, nextMatch };
-        } catch {
-          return { ...entrant, poolFinished };
-        }
-      }),
-    );
+    const mergedEntrants = detail.entrants.map((remote) => ({
+      ...mergeEntrant(localEntrantById.get(remote.id), remote),
+      poolFinished: computePoolFinished(remote.id, mergedCards),
+    }));
 
     if (mergedEntrants.length > 0) {
       await saveEntrants(mergedEntrants);
@@ -487,11 +630,9 @@ async function runSyncOnce(): Promise<SyncResult> {
       });
     }
 
-    try {
-      await syncNotice();
-    } catch {
-      // 注意書き同期の失敗は対戦進行の同期を妨げない。
-    }
+    // 010-usability-signifiers(#3): 進行ルールは本ツールの設定で記入する
+    // ものにしたため、同期では start.gg の Rules を取り込まない
+    // (取り込みは管理画面の「Rules読込」だけ)。
 
     if (pushErrors.length === 0) {
       await saveSyncStatus({
@@ -510,8 +651,7 @@ async function runSyncOnce(): Promise<SyncResult> {
     // lastSuccessAtは更新しない(deriveIsStaleの「最終成功からの経過
     // 時間」判定を、preview ID待ちの正常な保留と区別するため)。
     const previousOnPushFailure = await getSyncStatus(poolId);
-    const pendingCountOnPushFailure = (await getPendingMatchCards(poolId))
-      .length;
+    const pendingCountOnPushFailure = await countPendingChanges(poolId);
     const failureAtOnPushFailure = new Date().toISOString();
     const reason = pushErrors.join(" / ");
     await saveSyncStatus({
@@ -529,7 +669,7 @@ async function runSyncOnce(): Promise<SyncResult> {
     return { success: false, error: reason };
   } catch (error) {
     const previous = await getSyncStatus(poolId);
-    const pendingCount = (await getPendingMatchCards(poolId)).length;
+    const pendingCount = await countPendingChanges(poolId);
     const failureAt = new Date().toISOString();
     const reason = error instanceof Error ? error.message : String(error);
     await saveSyncStatus({

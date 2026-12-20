@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { openAdmin } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", () => ({
   fetchEventRules: vi.fn().mockRejectedValue(new Error("offline")),
@@ -49,7 +50,7 @@ async function resetDb() {
 }
 
 async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByText(/進行ルールをまだ取得できていません/);
+  await screen.findByText(/進行ルールが設定されていません/);
   await user.click(screen.getByRole("button", { name: "内容を確認しました" }));
 }
 
@@ -81,6 +82,7 @@ async function seedPool(tableNumbers: string[]) {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers,
   });
   for (const [id, name] of [
@@ -97,7 +99,6 @@ async function seedPool(tableNumbers: string[]) {
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -177,7 +178,7 @@ describe("Table count setting and assignment (User Story 2)", () => {
     await acknowledgeNotice(user);
     await screen.findByText("R1-1");
 
-    await user.click(screen.getByRole("button", { name: "管理画面" }));
+    await openAdmin(user);
 
     const section = (
       await screen.findByRole("heading", { name: "対戦台" })
@@ -422,7 +423,7 @@ describe("Table count setting and assignment (User Story 2)", () => {
     render(<App />);
     await acknowledgeNotice(user);
 
-    await user.click(screen.getByRole("button", { name: "管理画面" }));
+    await openAdmin(user);
 
     const tableSection = (
       await screen.findByRole("heading", { name: "対戦台" })
@@ -468,7 +469,7 @@ describe("Table count setting and assignment (User Story 2)", () => {
     await acknowledgeNotice(user);
     await screen.findByText("R1-1");
 
-    await user.click(screen.getByRole("button", { name: "管理画面" }));
+    await openAdmin(user);
 
     const section = (
       await screen.findByRole("heading", { name: "対戦台" })
@@ -499,7 +500,7 @@ describe("Table count setting and assignment (User Story 2)", () => {
     await acknowledgeNotice(user);
     await screen.findByText("R1-1");
 
-    await user.click(screen.getByRole("button", { name: "管理画面" }));
+    await openAdmin(user);
 
     const section = (
       await screen.findByRole("heading", { name: "対戦台" })

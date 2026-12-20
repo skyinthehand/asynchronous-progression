@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createSetupShare } from "../../domain/rules/setupShare.js";
+import type { StartggIntegrationConfig } from "../../domain/schemas/startggConfig.js";
 import type { ManagedPoolOption } from "../../infra/startgg/operations.js";
-import {
-  getStartggConfig,
-  saveStartggConfig,
-} from "../../infra/storage/adminRepository.js";
+import { getStartggConfig } from "../../infra/storage/adminRepository.js";
 import { runSync } from "../sync/syncRunner.js";
+import { SetupShareModal } from "./SetupShareModal.js";
 import { TournamentDrillDown } from "./TournamentDrillDown.js";
-import { ensurePoolFromOption } from "./poolBootstrap.js";
+import { completeInitialSetup } from "./completeInitialSetup.js";
 
 interface InitLoginProps {
   onInitialized: () => void;
@@ -23,22 +23,26 @@ export function InitLogin({ onInitialized }: InitLoginProps) {
   const [syncState, setSyncState] = useState<
     "idle" | "syncing" | "done" | "error"
   >("idle");
+  // 008-multi-device-setup: 設定済みなら他の端末へ設定を渡せる。
+  const [savedConfig, setSavedConfig] =
+    useState<StartggIntegrationConfig | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getStartggConfig().then((config) => {
+      if (!cancelled) setSavedConfig(config ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const canShare = createSetupShare(savedConfig, new Date()) !== null;
 
   async function handleSelect(option: ManagedPoolOption) {
-    const existing = await getStartggConfig();
-    await saveStartggConfig({
-      tournamentSlug: option.tournamentSlug,
-      eventId: option.eventId,
-      phaseId: option.phaseId,
-      poolId: option.poolId,
-      syncToken: confirmedToken ?? token.trim(),
-      tokenUpdatedAt: new Date().toISOString(),
-      adminPasswordHash: existing?.adminPasswordHash ?? null,
-      tournamentName: option.tournamentName,
-      eventName: option.eventName,
-      phaseName: option.phaseName,
-    });
-    await ensurePoolFromOption(option);
+    await completeInitialSetup(option, confirmedToken ?? token.trim());
+    setSavedConfig((await getStartggConfig()) ?? null);
     onInitialized();
 
     // 定期同期(最大60秒間隔)を待たず、選択直後に一度同期を試みる。
@@ -53,6 +57,26 @@ export function InitLogin({ onInitialized }: InitLoginProps) {
   return (
     <section className="init-login">
       <h3>初期化(ログイン〜対象プール指定〜トークン設定)</h3>
+      {canShare && savedConfig && (
+        <div className="setup-share-entry">
+          <p>
+            2台目以降の端末は、この端末から設定を渡すと、トークンを入力せずにプールを選ぶだけで設定できます。
+          </p>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => setShareOpen(true)}
+          >
+            他の端末に設定を渡す
+          </button>
+          {shareOpen && (
+            <SetupShareModal
+              config={savedConfig}
+              onClose={() => setShareOpen(false)}
+            />
+          )}
+        </div>
+      )}
       {confirmedToken === null ? (
         <>
           <label>

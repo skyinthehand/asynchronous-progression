@@ -18,7 +18,7 @@ async function resetDb() {
 }
 
 async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByText(/進行ルールをまだ取得できていません/);
+  await screen.findByText(/進行ルールが設定されていません/);
   await user.click(screen.getByRole("button", { name: "内容を確認しました" }));
 }
 
@@ -53,6 +53,7 @@ async function seedPreviewModePool() {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
     tableNumbers: ["1"],
   });
   for (const [id, name] of [
@@ -67,7 +68,6 @@ async function seedPreviewModePool() {
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -115,14 +115,20 @@ describe("Preview mode (start.gg bracket not started yet)", () => {
     expect(screen.queryByText("WFの編集")).not.toBeInTheDocument();
   });
 
-  it("disables the next-match suggestion button", async () => {
+  it("shows the Start Bracket banner instead of actions", async () => {
     const user = userEvent.setup();
     render(<App />);
     await acknowledgeNotice(user);
 
     await screen.findByText("WF");
     expect(
-      screen.getByRole("button", { name: "卓を選んで呼び出す" }),
-    ).toBeDisabled();
+      screen.getByText(/「Start Bracket」を押してから/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "今やること" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "卓を選んで呼び出す" }),
+    ).not.toBeInTheDocument();
   });
 });

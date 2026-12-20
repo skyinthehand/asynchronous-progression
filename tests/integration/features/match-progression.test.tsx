@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import { SINGLETON_KEY, getDb } from "../../../src/infra/storage/db.js";
+import { skipToResultEntry } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", () => ({
   fetchEventRules: vi.fn().mockRejectedValue(new Error("offline")),
@@ -18,7 +19,7 @@ async function resetDb() {
 }
 
 async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByText(/進行ルールをまだ取得できていません/);
+  await screen.findByText(/進行ルールが設定されていません/);
   await user.click(screen.getByRole("button", { name: "内容を確認しました" }));
 }
 
@@ -62,6 +63,7 @@ async function seedPoolAwaitingAdvancement() {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
   });
   for (const [id, name] of [
     ["e1", "Alice"],
@@ -76,7 +78,6 @@ async function seedPoolAwaitingAdvancement() {
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -161,6 +162,7 @@ describe("Winner advancement to the next round (FR-023)", () => {
     // カード自体には操作可能な要素がなく、カード全体のタップで編集
     // モーダルが開く。
     await user.click(r1Card);
+    await skipToResultEntry(user);
     await selectScore(user, "Alice", "1");
     await user.click(screen.getByRole("button", { name: "結果を確定" }));
 
@@ -209,6 +211,7 @@ async function seedPoolAwaitingLoserDrop() {
     staffName: null,
     lastSyncedAt: null,
     onboardingCompletedAt: new Date().toISOString(),
+    progressStartedAt: new Date().toISOString(),
   });
   for (const [id, name] of [
     ["e1", "Alice"],
@@ -222,7 +225,6 @@ async function seedPoolAwaitingLoserDrop() {
       attendanceRecordedAt: null,
       poolFinished: false,
       seed: null,
-      nextMatch: null,
       awayPeriods: [],
     });
   }
@@ -287,6 +289,7 @@ describe("Loser drop into the losers bracket (FR-023)", () => {
 
     // カード自体をタップして編集モーダルを開く。
     await user.click(waCard);
+    await skipToResultEntry(user);
     // Aliceが勝つ = Bobが負けて敗者側に落ちる。
     await selectScore(user, "Alice", "1");
     await user.click(screen.getByRole("button", { name: "結果を確定" }));

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/app/App.js";
 import { getDb } from "../../../src/infra/storage/db.js";
+import { openAdmin } from "./screenHelpers.js";
 
 vi.mock("../../../src/infra/startgg/operations.js", () => ({
   fetchEventRules: vi.fn().mockRejectedValue(new Error("offline")),
@@ -42,7 +43,7 @@ async function resetDb() {
 }
 
 async function acknowledgeNotice(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByText(/進行ルールをまだ取得できていません/);
+  await screen.findByText(/進行ルールが設定されていません/);
   await user.click(screen.getByRole("button", { name: "内容を確認しました" }));
 }
 
@@ -64,7 +65,7 @@ async function findRecentSummary(
 }
 
 async function goToAdminMode(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: "管理画面" }));
+  await openAdmin(user);
   await screen.findByRole("button", { name: "進行画面に戻る" });
 }
 

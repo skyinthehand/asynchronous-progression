@@ -11,7 +11,6 @@ function makeEntrant(id: string): Entrant {
     attendanceRecordedAt: null,
     poolFinished: false,
     seed: null,
-    nextMatch: null,
     awayPeriods: [],
   };
 }

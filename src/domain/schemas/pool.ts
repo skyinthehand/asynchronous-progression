@@ -36,6 +36,26 @@ export const PoolSchema = z.object({
    * 紐付かない従来型の次戦サジェストにフォールバックする。
    */
   tableNumbers: z.array(z.string().min(1)).default([]),
+  /**
+   * 007-add-station-from-picker FR-007: プールの対戦台(`tableNumbers`)の
+   * うち、まだstart.ggに登録できていない番号。電波が無い等でその場で
+   * 登録できなかった対戦台をここに記録し、定期同期で登録する
+   * (syncRunner.ts)。1件以上ある間は強い注意書きを出し続ける
+   * (SyncStatusSnackbar.tsx)。常に`tableNumbers`の部分集合。
+   */
+  pendingStationNumbers: z.array(z.string().min(1)).default([]),
+  /**
+   * 010-usability-signifiers: 段階の帯(点呼 → 説明 → 進行)の判定に使う。
+   * 注意事項を選手に説明し終えた時刻、点呼・説明をとばして進行を始めた
+   * 時刻(poolStage.ts)。
+   */
+  noticeExplainedAt: z.string().datetime().nullable().default(null),
+  progressStartedAt: z.string().datetime().nullable().default(null),
+  /**
+   * 010-usability-signifiers: 予選の最後の対戦の案内(ポップアップ)を
+   * 確認した対戦のID。同じ対戦では二度と出さない。
+   */
+  acknowledgedFinalMatchIds: z.array(z.string().min(1)).default([]),
 });
 
 export type Pool = z.infer<typeof PoolSchema>;

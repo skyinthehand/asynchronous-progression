@@ -238,6 +238,12 @@ export interface ManagedPoolOption {
 // --- Q2: pool detail (match cards + entrants) ---
 
 const SetSlotSchema = z.object({
+  /**
+   * 枠の番号(0始まり)。結果のスコアは枠の番号で送るため、出場者の並びを
+   * これに揃える(010-usability-signifiers #5)。旧形式のfixture互換のため
+   * optional。
+   */
+  slotIndex: z.number().int().nullable().optional(),
   /** ブラケット接続線の再現用(FR-023)。旧形式のfixture互換のためoptional。 */
   prereqType: z.string().nullable().optional(),
   prereqId: z.union([z.string(), z.number()]).nullable().optional(),
@@ -289,6 +295,11 @@ const SetNodeSchema = z.object({
   winnerId: z.union([z.string(), z.number()]).nullable(),
   displayScore: z.string().nullable(),
   state: z.number().nullable(),
+  /**
+   * 009-call-order-fairness: 結果が確定した時刻(UNIX秒)。既存のfixture
+   * との互換のためoptional。
+   */
+  completedAt: z.number().nullable().optional(),
 });
 
 /**
@@ -364,6 +375,7 @@ const POOL_DETAIL_QUERY = /* GraphQL */ `
             id
           }
           slots {
+            slotIndex
             prereqType
             prereqId
             prereqPlacement
@@ -382,6 +394,7 @@ const POOL_DETAIL_QUERY = /* GraphQL */ `
           winnerId
           displayScore
           state
+          completedAt
         }
       }
     }
@@ -573,7 +586,9 @@ export async function fetchPoolDetail(
 
   const entrantById = new Map<string, Entrant>();
   const matchCards: MatchCard[] = setNodes.map((set) => {
-    const [slot1, slot2] = set.slots;
+    const [slot1, slot2] = [...set.slots].sort(
+      (a, b) => (a.slotIndex ?? 0) - (b.slotIndex ?? 0),
+    );
     const entrant1Id = slot1?.entrant?.id ?? null;
     const entrant2Id = slot2?.entrant?.id ?? null;
     const entrant1SourceMatchId =
@@ -597,7 +612,6 @@ export async function fetchPoolDetail(
           attendance: "UNKNOWN",
           attendanceRecordedAt: null,
           poolFinished: false,
-          nextMatch: null,
           awayPeriods: [],
           seed: seedByEntrantId.get(slot.entrant.id) ?? null,
         });
@@ -644,6 +658,14 @@ export async function fetchPoolDetail(
       // 005-stream-match-lock FR-001: 配信(ストリーム)が割り当てられて
       // いるかどうか。読み取り専用で、常にstart.gg側の最新値で上書きする。
       isStreamed: Boolean(set.stream),
+      completedAt:
+        set.completedAt !== null && set.completedAt !== undefined
+          ? new Date(set.completedAt * 1000).toISOString()
+          : null,
+      // 006-stream-unassign-for-result: 上書き後に別の配信が割り当てられた
+      // ことを区別するため、配信のIDも持つ。上書きの記録はローカル専用。
+      streamId: set.stream ? String(set.stream.id) : null,
+      streamOverride: null,
       correctionOf: null,
       discardedLocalResult: null,
     };
@@ -655,74 +677,6 @@ export async function fetchPoolDetail(
     bracketType,
     matchCards: resolvePreviewBracketGaps(matchCards),
     entrants: Array.from(entrantById.values()),
-  };
-}
-
-// --- Q3: next-phase placement for a finished entrant ---
-
-const EntrantNextSetSchema = z.object({
-  entrant: z
-    .object({
-      paginatedSets: z
-        .object({
-          nodes: z.array(
-            z.object({
-              station: z
-                .object({ number: z.union([z.string(), z.number()]) })
-                .nullable(),
-              slots: z.array(SetSlotSchema),
-            }),
-          ),
-        })
-        .nullable(),
-    })
-    .nullable(),
-});
-
-const NEXT_MATCH_QUERY = /* GraphQL */ `
-  query NextMatch($entrantId: ID!) {
-    entrant(id: $entrantId) {
-      paginatedSets(page: 1, perPage: 1, filters: { state: [1, 2] }) {
-        nodes {
-          station {
-            number
-          }
-          slots {
-            entrant {
-              id
-              name
-            }
-          }
-        }
-      }
-    }
-  }
-`;
-
-export interface NextMatchResult {
-  opponentName: string | null;
-  tableNumber: string | null;
-  confirmed: boolean;
-}
-
-/** Q3: 予選終了選手の次戦(後続フェーズ配置)情報の取得 */
-export async function fetchNextMatch(
-  client: GraphQLClient,
-  entrantId: string,
-): Promise<NextMatchResult> {
-  const raw = await client.request(NEXT_MATCH_QUERY, { entrantId });
-  const parsed = EntrantNextSetSchema.parse(raw);
-  const nextSet = parsed.entrant?.paginatedSets?.nodes[0];
-  if (!nextSet) {
-    return { opponentName: null, tableNumber: null, confirmed: false };
-  }
-  const opponent = nextSet.slots
-    .map((slot) => slot.entrant)
-    .find((entrant) => entrant && entrant.id !== entrantId);
-  return {
-    opponentName: opponent?.name ?? null,
-    tableNumber: nextSet.station ? String(nextSet.station.number) : null,
-    confirmed: true,
   };
 }
 
@@ -773,6 +727,12 @@ const StationNodeSchema = z.object({
 const TournamentStationsResponseSchema = z.object({
   tournament: z
     .object({
+      /**
+       * 007-add-station-from-picker: 対戦台の新規登録(upsertStation)に
+       * 大会のIDが必要なため、一覧と一緒に取る(research #2)。既存の
+       * fixtureとの互換のためoptionalにする(fetchStationsでは使わない)。
+       */
+      id: z.union([z.string(), z.number()]).transform(String).optional(),
       stations: z.object({ nodes: z.array(StationNodeSchema) }).nullable(),
     })
     .nullable(),
@@ -781,6 +741,7 @@ const TournamentStationsResponseSchema = z.object({
 const TOURNAMENT_STATIONS_QUERY = /* GraphQL */ `
   query TournamentStations($slug: String!, $perPage: Int!) {
     tournament(slug: $slug) {
+      id
       stations(perPage: $perPage) {
         nodes {
           id
@@ -799,6 +760,37 @@ export interface StationOption {
 }
 
 /**
+ * 007-add-station-from-picker: 対戦台の追加・未登録の対戦台の同期で使う、
+ * 大会のIDつきの対戦台一覧。
+ */
+export interface StationList {
+  tournamentId: string;
+  stations: StationOption[];
+  /**
+   * 取得件数が1ページの上限に達したか。達していると、2ページ目以降に
+   * ある番号を「無い」と誤って判断し重複登録しうるため、追加・登録の
+   * 判定には使わない(research #6)。
+   */
+  truncated: boolean;
+}
+
+async function requestStations(client: GraphQLClient, tournamentSlug: string) {
+  const raw = await client.request(TOURNAMENT_STATIONS_QUERY, {
+    slug: tournamentSlug,
+    perPage: STATIONS_PER_PAGE,
+  });
+  const parsed = TournamentStationsResponseSchema.parse(raw);
+  const nodes = parsed.tournament?.stations?.nodes ?? [];
+  const stations = nodes
+    .filter(
+      (node): node is typeof node & { number: string | number } =>
+        node.number !== null,
+    )
+    .map((node) => ({ stationId: node.id, number: String(node.number) }));
+  return { parsed, nodes, stations };
+}
+
+/**
  * ユーザーフィードバック(2026-08-13): 対戦を「進行中にする」際、
  * ローカルの対戦台番号(単純な数値ラベル)をstart.ggの`assignStation`
  * mutationへ渡すには、ラベルではなくstart.gg側のStation.id(内部ID)が
@@ -809,18 +801,83 @@ export async function fetchStations(
   client: GraphQLClient,
   tournamentSlug: string,
 ): Promise<StationOption[]> {
-  const raw = await client.request(TOURNAMENT_STATIONS_QUERY, {
-    slug: tournamentSlug,
-    perPage: STATIONS_PER_PAGE,
+  const { stations } = await requestStations(client, tournamentSlug);
+  return stations;
+}
+
+/**
+ * 007-add-station-from-picker: 大会のIDつきで対戦台一覧を取る
+ * (contracts/startgg-upsert-station.md「Q」)。大会が見つからない・IDが
+ * 取れない場合はエラーにする。
+ */
+export async function fetchStationList(
+  client: GraphQLClient,
+  tournamentSlug: string,
+): Promise<StationList> {
+  const { parsed, nodes, stations } = await requestStations(
+    client,
+    tournamentSlug,
+  );
+  const tournamentId = parsed.tournament?.id;
+  if (!parsed.tournament || !tournamentId) {
+    throw new Error(
+      `start.ggで大会(${tournamentSlug})の情報を取得できませんでした。`,
+    );
+  }
+  return {
+    tournamentId,
+    stations,
+    truncated: nodes.length >= STATIONS_PER_PAGE,
+  };
+}
+
+// --- M5: create a station ---
+
+const UpsertStationResponseSchema = z.object({
+  upsertStation: z
+    .object({
+      id: z.union([z.string(), z.number()]).transform(String),
+      number: z.union([z.string(), z.number()]).nullable().optional(),
+    })
+    .nullable(),
+});
+
+const UPSERT_STATION_MUTATION = /* GraphQL */ `
+  mutation UpsertStation($tournamentId: ID!, $number: Int!) {
+    upsertStation(tournamentId: $tournamentId, fields: { number: $number }) {
+      id
+      number
+    }
+  }
+`;
+
+/**
+ * 007-add-station-from-picker M5: start.ggの大会に対戦台を新しく登録する。
+ * `stationId`を渡さずに`upsertStation`を呼ぶことで新規作成とする
+ * (research #1)。番号以外の項目(クラスター等)はstart.ggの既定値のまま
+ * とし、配信も付けない(spec FR-011)。
+ */
+export async function createStation(
+  client: GraphQLClient,
+  tournamentId: string,
+  number: number,
+): Promise<StationOption> {
+  const raw = await client.request(UPSERT_STATION_MUTATION, {
+    tournamentId,
+    number,
   });
-  const parsed = TournamentStationsResponseSchema.parse(raw);
-  const nodes = parsed.tournament?.stations?.nodes ?? [];
-  return nodes
-    .filter(
-      (node): node is typeof node & { number: string | number } =>
-        node.number !== null,
-    )
-    .map((node) => ({ stationId: node.id, number: String(node.number) }));
+  const parsed = UpsertStationResponseSchema.parse(raw);
+  if (!parsed.upsertStation) {
+    throw new Error(`start.ggに対戦台 ${number} を登録できませんでした。`);
+  }
+  const returnedNumber = parsed.upsertStation.number;
+  return {
+    stationId: parsed.upsertStation.id,
+    number:
+      returnedNumber === null || returnedNumber === undefined
+        ? String(number)
+        : String(returnedNumber),
+  };
 }
 
 // --- M1: report/edit a match result ---
@@ -829,14 +886,9 @@ export const ReportBracketSetInputSchema = z.object({
   setId: z.string().min(1),
   winnerId: z.string().min(1),
   isDQ: z.boolean().optional(),
-  gameData: z
-    .array(
-      z.object({
-        gameNum: z.number().int().positive(),
-        winnerId: z.string().min(1),
-      }),
-    )
-    .optional(),
+  /** 枠0・枠1の出場者の勝ち数。isDQとは併用できない(start.gg側の制約)。 */
+  entrant1Score: z.number().int().nonnegative().optional(),
+  entrant2Score: z.number().int().nonnegative().optional(),
 });
 
 const ReportBracketSetResponseSchema = z.object({
@@ -855,13 +907,15 @@ const REPORT_BRACKET_SET_MUTATION = /* GraphQL */ `
     $setId: ID!
     $winnerId: ID!
     $isDQ: Boolean
-    $gameData: [BracketSetGameDataInput]
+    $entrant1Score: Int
+    $entrant2Score: Int
   ) {
     reportBracketSet(
       setId: $setId
       winnerId: $winnerId
       isDQ: $isDQ
-      gameData: $gameData
+      entrant1Score: $entrant1Score
+      entrant2Score: $entrant2Score
     ) {
       id
       winnerId
@@ -883,13 +937,14 @@ export interface ReportResultOutcome {
  * 反映されない不具合があった。MatchCardのスコア/DQ/W(002-match-scoring-
  * and-flow)からreportBracketSetの入力を組み立てる。
  *
- * - DQ: 実際にゲームは行われていないため`gameData`は送らず`isDQ: true`のみ。
+ * - DQ: 実際にゲームは行われていないためスコアは送らず`isDQ: true`のみ。
  * - W(スコア不明の勝ちのみ判明): 存在しないスコアを捏造できないため
- *   `gameData`は送らない。
- * - 通常のスコア入力: `gameData`をentrant1Score+entrant2Score件の
- *   `{gameNum, winnerId}`に展開する(entrant1の勝ち数分→entrant2の勝ち数分
- *   の順)。resolveMatchResult()が同点を既にエラーとして弾いているため、
- *   ここに到達する時点でスコアが同点になることはない。
+ *   スコアは送らない。
+ * - 通常のスコア入力: 勝ち数だけを`entrant1Score`(枠0)・`entrant2Score`
+ *   (枠1)で送る(010-usability-signifiers #5)。以前は勝ち数から作った
+ *   ゲームの並びを`gameData`で送っていたため、実際と違う順番が記録されて
+ *   いた。start.gg側の制約で`isDQ`・`gameData`とは併用できず、勝者の
+ *   スコアが必ず大きい必要がある(resolveMatchResult()が同点を弾く)。
  */
 export function buildReportBracketSetInput(
   card: MatchCard,
@@ -901,19 +956,15 @@ export function buildReportBracketSetInput(
   if (card.entrant1W || card.entrant2W) {
     return { setId: card.id, winnerId, isDQ: false };
   }
-  const entrant1Wins = card.entrant1Score ?? 0;
-  const entrant2Wins = card.entrant2Score ?? 0;
-  const gameData = [
-    ...Array.from({ length: entrant1Wins }, () => card.entrant1Id),
-    ...Array.from({ length: entrant2Wins }, () => card.entrant2Id),
-  ]
-    .filter((entrantId): entrantId is string => entrantId !== null)
-    .map((entrantId, index) => ({ gameNum: index + 1, winnerId: entrantId }));
+  // スコアの記録が無い結果は、勝者だけを送る。
+  if (card.entrant1Score === null && card.entrant2Score === null) {
+    return { setId: card.id, winnerId, isDQ: false };
+  }
   return {
     setId: card.id,
     winnerId,
-    isDQ: false,
-    gameData: gameData.length > 0 ? gameData : undefined,
+    entrant1Score: card.entrant1Score ?? 0,
+    entrant2Score: card.entrant2Score ?? 0,
   };
 }
 
