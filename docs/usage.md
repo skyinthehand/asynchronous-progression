@@ -4,7 +4,7 @@
 
 公開URL: https://skyinthehand.github.io/asynchronous-progression/
 
-現在は開発中の試験版(β版)です。動作が変わったり不具合があったりする場合があります。
+現在は開発中の試験版(β2版)です。動作が変わったり不具合があったりする場合があります。
 
 ## 目次
 

@@ -135,11 +135,11 @@ describe("Admin mode (User Story 5)", () => {
     render(<App />);
 
     await screen.findByText(/進行ルールが設定されていません/);
-    expect(screen.getByText("β版")).toBeInTheDocument();
+    expect(screen.getByText("β2版")).toBeInTheDocument();
 
     await acknowledgeNotice(user);
     await screen.findByText("予選プール進行");
-    expect(screen.getByText("β版")).toBeInTheDocument();
+    expect(screen.getByText("β2版")).toBeInTheDocument();
   });
 
   describe("Reset (2026-08-19)", () => {
